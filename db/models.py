@@ -10,12 +10,3 @@ class Token(SQLModel, table=True):
     auth_tag: str
     key_version: str
     revoked: bool = Field(default=False)
-
-
-# TODO: change it to a KMS(Key Management System)
-class KeyVersions(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    tenant_id: str
-    key_version: str
-    encrypted_master_key: str
-    status: KeyStatus
