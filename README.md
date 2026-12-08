@@ -1,64 +1,93 @@
-To make a vault tech first of all i have never used fast api so what i would do right now is just make a server 
-i will use uv
-and just make a health checkpoint. just that for now
-so step or phase 1 is just setup and making one end point.
+# Vault Service
 
-made the health checkpoint so its all good and easy now i need to make a design of what the end points are going to be in this service.
-so 
-GET /vault/tokenId get the token data in decrypted form 
-POST /vault add the token to db in encrypted
-DELETE /vault delete or revoke that token, for which use case i dont know 
-some batch detoken and add as well but i dont know the case for this
-Admin endpoints (audit, key rotation, etc.).
+A multi-tenant tokenization service for PII. Callers send sensitive JSON, the vault stores it encrypted and returns a token ID. The token ID is safe to store in other services' databases. The real data only comes back through the vault.
 
-If you have a path operation that receives a path parameter,
-but you want the possible valid path parameter values to be predefined, you can use a standard Python Enum.
-refer to https://fastapi.tiangolo.com/tutorial/path-params/#create-an-enum-class
+## Why
 
-for request body in fast api
-https://fastapi.tiangolo.com/tutorial/body/#declare-it-as-a-parameter
+Microservices shouldn't each store raw PII (names, emails, SSNs). Keeping it in one service with envelope encryption shrinks the attack surface, keeps access control and tenant isolation in one place, and makes GDPR/CCPA deletion a single operation.
 
+## How encryption works
 
-well made the encryption and decryption functions they are working correctly now i am going to make now i am going to make it connect to db and we will go from there i guess
-now how do you connect db in fastapi
-well completed it, turns out it is very easy.
-now we can fetch the decrypted token and add the pii data safely.
+Every record gets its own key, and only that key is wrapped by the tenant's master key in OpenBao:
 
-now i need to look at any refactors and ways to make a migration to postgres when i complete it
-i am reading the code and i see that token class and Encrypted_data are very similar to each other just a difference of a token Id is there i think we can make it one only
-i just did the greatest thing when i made update token!! function during the task of token revokation flow, i am the greatest dev to think it on the fly. thanks go lang patterns
+1. Accept any JSON payload and serialize it to UTF-8 bytes.
+2. Generate a random 256-bit data key (DEK) and a random 96-bit IV for this record.
+3. Encrypt the payload with AES-256-GCM using `AAD = token_id + tenant_id + key_version` to produce ciphertext and a 16-byte auth tag. Binding AAD prevents ciphertext from being swapped between rows or tenants.
+4. Wrap the DEK with the tenant's master key in OpenBao Transit (the master key never leaves OpenBao).
+5. Store ciphertext, auth tag, IV, wrapped DEK, and `key_version` in PostgreSQL. Return an opaque `token_<uuid>` ID.
 
-- i am so **cracked** that for even development i am using openssl to create passwords
-command: ``openssl rand -hex 16``
-**Token Revocation Endpoint**:
-  - *Reasoning*: Regulatory compliance (GDPR Right-to-be-forgotten / CCPA) requires services to revoke and hard-delete or mark tokens invalid upon request. 
-    - TODO: make a cronjob to delete every token where revoked == true.
-  - *How to solve this*: To solve this we just add a bool flag to revoke that token then make a cron job that clears the db of revoke=true tokens.
+Decryption reverses this: OpenBao picks the matching key version from the wrapped DEK, unwraps it, and AES-256-GCM decrypts and verifies the payload and AAD.
 
+## Key rotation
 
-- Master Key Rotation Engine: how does this work???? that is the question???
-so it is supposed to be a huge migration, i guess we are just changing the key version that encrypts dek, it should happen on an api call but since we can consider it a migration what we can do is make new migration table that does the copy of data and store it there, and then we clear that database.
-we can go eventual consistency route where from the secrets use the master key accordingly  and get according to that until token revoked making it dynamic and change it in post with different key version.
-so we get master key according to version and post according to new token. 
-as i am building master key rotation i am finding out why is okta and skyflow are working because they have multiple customer making each master key different for them and do we make one db for all or they go multi tenant i dont know,
+Because the master key only wraps DEKs, rotating it never touches the PII ciphertext, IV, or auth tag:
 
-Database schema and data migrations from sqlite to post gres using alembic which is a industry standard but you need to make the changes apparently and make data migrations. a to do one more is going to run data migrations when i change the schema after this is completed 
-**According to ai this is what i should implement now that i have completed basic stuff**
-#### TODO 
-- [x] **Support Dynamic PII Schemas**:
-  - *Reasoning*: Hardcoding specific PII fields (`name`, `email`, `phone_no`, `ssn`) limits the vault's utility. A production vault accepts any JSON payload (`Dict[str, Any]`), encrypting whatever PII structure caller microservices send.
-  - *How to solve this*: just make the pydantic model just validate if its json or not and done. thank you abstraction. you helped me.
-- [x] **PostgreSQL Containerization & Migration**:
-  - *Reasoning*: SQLite is single-file and lock-bound, unsuitable for high-throughput distributed microservices. Update `DATABASE_URL` to PostgreSQL and add DB connection pooling.
-- [ ] **Redis Read Caching** (add it later):
-  - *Reasoning*: Vault read operations (`GET /vault/{token_id}`) dominate write operations in real-world microservices. Caching decrypted/encrypted entries in Redis dramatically reduces database IOPS.
-- [ ] **Docker Compose Setup**(add it before redis)):
-  - *Reasoning*: Provide a unified `docker-compose.yml` spinning up FastAPI, PostgreSQL, and Redis with healthchecks and automatic migrations.
-- [ ] **Master Key Rotation Engine (`POST /admin/rotate-key`)**:
-  - *Reasoning*: AES-256-GCM envelope encryption allows rotating the Master Key by only re-wrapping the `encrypted_dek` column using `aes_key_wrap(new_master_key, unwrapped_dek)`—without touching or re-encrypting the payload ciphertext!
-- [ ] **Key Version Tracking**:
-  - *Reasoning*: Multi-version key support allows decrypting legacy tokens with older master keys while re-encrypting DEKs during background key migration.
-- [ ] **Batch Tokenization & Detokenization (`POST /vault/batch`)**:
-  - *Reasoning*: Prevents N+1 HTTP calls when microservices handle bulk data pipelines.
-- [ ] **Go Language Port & Performance Comparison**:
-  - *Reasoning*: As outlined in `vault design.md`, rewrite core endpoints in Go (using `crypto/cipher` AES-GCM and `pgx`) and benchmark Python FastAPI vs. Go using `k6` or `wrk` under high concurrency.
+- New writes wrap DEKs with the latest active key version in OpenBao.
+- Existing tokens stay decryptable with their original key version.
+- A background worker rewraps older DEKs onto the latest key version against a rotation snapshot.
+- Reads also lazily rewrap older DEKs on the fly during `GET`.
+- Updates check the previously read `key_version` (optimistic concurrency) and update `encrypted_dek` and `key_version` together so background workers and read requests don't overwrite each other.
+- Once migration and backup retention finish, older key versions are retired and trimmed via OpenBao's minimum decryption version.
+
+## Multi-tenancy, auth, and deletion
+
+- Requests resolve their tenant from an Argon2id-hashed API key, never from a caller-supplied `tenant_id`.
+- API keys carry scoped permissions (`tokens:create`, `tokens:read`, `tokens:delete`, `logs:read`, and key/admin permissions).
+- Token and key operations are automatically written to a tenant-scoped audit log.
+- Deleting a token soft-revokes it immediately (blocking reads) and schedules a crypto-shred job to destroy `encrypted_dek` after the retention window, making the PII unrecoverable while keeping the audit row intact.
+
+## API
+
+All `/v1` endpoints require a valid API key with the right permission, except initial tenant bootstrap.
+
+| Category   | Method   | Endpoint                                              | Description                                  |
+| ---------- | -------- | ----------------------------------------------------- | -------------------------------------------- |
+| Health     | `GET`    | `/healthz`                                            | Health check (`204 No Content`)              |
+| Tokens     | `POST`   | `/v1/tokens`                                          | Tokenize any JSON PII payload                |
+|            | `GET`    | `/v1/tokens/{token_id}`                               | Detokenize and return PII (with lazy rewrap) |
+|            | `DELETE` | `/v1/tokens/{token_id}`                               | Soft-revoke token for scheduled crypto-shred |
+|            | `POST`   | `/v1/tokens/batch`                                    | Batch tokenize and detokenize                |
+| Keys       | `POST`   | `/v1/tenants/{tenant_id}/encryption-keys/rotate`      | Rotate tenant master key in OpenBao          |
+|            | `POST`   | `/v1/tenants/{tenant_id}/encryption-keys/{id}/retire` | Retire old master key version                |
+| Tenants    | `POST`   | `/v1/tenants`                                         | Create tenant and provision OpenBao key      |
+|            | `DELETE` | `/v1/tenants/{tenant_id}`                             | Offboard tenant and purge keys/tokens        |
+| API keys   | `POST`   | `/v1/tenants/{tenant_id}/api-keys`                    | Create scoped API key                        |
+|            | `GET`    | `/v1/tenants/{tenant_id}/api-keys`                    | List API key metadata                        |
+|            | `PATCH`  | `/v1/api-keys/{api_key_id}/permissions`               | Update key permissions                       |
+|            | `POST`   | `/v1/api-keys/{api_key_id}/rotate`                    | Rotate API key                               |
+|            | `DELETE` | `/v1/api-keys/{api_key_id}`                           | Revoke API key                               |
+| Audit logs | `GET`    | `/v1/audit-logs`                                      | Query tenant-scoped audit events             |
+
+## Tech stack
+
+- Python 3.13+, FastAPI, Pydantic, `cryptography`
+- OpenBao Transit Secrets Engine
+- PostgreSQL 17 (SQLModel, Alembic), Redis (read cache)
+- Docker Compose, `uv`
+
+## Getting started
+
+1. Start PostgreSQL, Redis, OpenBao, and the service:
+
+   ```bash
+   docker compose up -d
+   ```
+
+2. Install dependencies and run migrations:
+
+   ```bash
+   uv sync
+   uv run alembic upgrade head
+   ```
+
+3. Start the FastAPI server:
+
+   ```bash
+   uv run fastapi dev main.py
+   ```
+
+## Docs
+
+- [SPEC.md](./docs/SPEC.md): system design, data model, and design decisions (`D1` to `D11`)
+- [DESIGN.md](./docs/DESIGN.md): purpose, scope, MVP framing, and current implementation overview
+- [dev-notes.md](./docs/dev-notes.md): working TODOs, open design questions, and rough notes
