@@ -8,6 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.141.1",
     "psycopg2-binary>=2.9.12",
     "python-dotenv>=1.2.2",
+    "requests>=2.34.2",
     "sqlmodel>=0.0.39",
     "uuid>=1.30",
 ]

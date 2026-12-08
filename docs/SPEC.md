@@ -1,0 +1,162 @@
+# Vault Service — System Design
+
+**Purpose:** encrypt PII and return an opaque token; decrypt on demand. Envelope encryption (per-record DEK wrapped by a per-tenant master key).
+
+## Core model
+
+- A **tenant** owns many **API keys**; each API key carries a **permission set**.
+- Each tenant has its own **master key** managed by the KMS.
+- Every request resolves its tenant **from the validated API key**, never from a caller-supplied `tenant_id`.
+
+## Data stores
+
+- **Vault DB (Postgres):** one database — tenants, API-key hashes, PII tokens, key references, audit logs (D1).
+- **KMS:** per-tenant master keys + versions + status, behind a `KMSClient` interface (D2).
+- **Redis:** read cache for token lookups (later phase).
+
+## Entities
+
+### Tenant
+`tenant_id`, `name`, `created_at`, `status`
+
+### API key
+`api_key_id`, `tenant_id`, `key_hash`, `permissions[]`, `status`, `created_at`, `updated_at` (D7)
+
+### Key version (KMS)
+`tenant_id`, `key_version`, `encrypted_master_key`, `status` (`active` | `migrate` | `retired`), `created_at`, `updated_at`
+
+### PII token
+`token_id`, `tenant_id`, `ciphertext`, `iv` (nonce), `auth_tag`, `encrypted_dek`, `key_version`, `revoked`, `created_at`
+
+### Audit log
+`event_id`, `tenant_id`, `actor_api_key_id`, `operation`, `resource_id`, `status`, `timestamp`
+
+## Encryption flow (envelope, AES-256-GCM)
+
+**Create:**
+1. Validate API key + `tokens:create` permission; resolve tenant.
+2. Generate a random 256-bit **DEK** for this record (D3).
+3. Generate a random 96-bit **IV**.
+4. `AES-256-GCM(DEK, IV, plaintext, AAD)` → ciphertext + auth tag; `AAD = token_id + tenant_id + key_version` (D8).
+5. Wrap DEK with the tenant's master key (`aes_key_wrap`) → `encrypted_dek`.
+6. Store ciphertext, iv, auth_tag, encrypted_dek, key_version, tenant_id.
+7. Return opaque `token_id`.
+
+**Retrieve:**
+1. Validate API key + `tokens:read`; resolve tenant; verify token belongs to tenant.
+2. Load record, unwrap DEK with the master key for its `key_version`.
+3. Decrypt + authenticate; return PII JSON.
+
+**Delete / revoke:** soft-revoke, then scheduled crypto-shred (D6).
+
+## Key lifecycle
+
+**Rotate (per tenant):**
+1. KMS creates a replacement master key; store its reference.
+2. New key becomes `active` for writes; old key retained for existing records.
+3. Background job rewraps existing `encrypted_dek` values onto the new version.
+
+**Retire:** requires a replacement `active` key; old key stops encrypting, stays decrypt-only.
+
+## API (target)
+
+Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9).
+
+**Tenants**
+- `POST /v1/tenants` — create tenant + provision KMS key.
+- `DELETE /v1/tenants/{tenant_id}` — delete tenant (keys, PII, retention, key lifecycle).
+
+**API keys**
+- `POST /v1/tenants/{tenant_id}/api-keys` — create key; default permission = token CRUD.
+- `GET /v1/tenants/{tenant_id}/api-keys` — list metadata (never raw keys).
+- `PATCH /v1/api-keys/{api_key_id}/permissions` — update permissions.
+- `POST /v1/api-keys/{api_key_id}/rotate` — new raw key, old invalidated.
+- `DELETE /v1/api-keys/{api_key_id}` — revoke key.
+
+**PII tokens**
+- `POST /v1/tokens` — create token (`tokens:create`).
+- `GET /v1/tokens/{token_id}` — retrieve PII (`tokens:read`).
+- `DELETE /v1/tokens/{token_id}` — revoke/delete (`tokens:delete`).
+
+**Encryption keys**
+- `POST /v1/tenants/{tenant_id}/encryption-keys/rotate`
+- `POST /v1/tenants/{tenant_id}/encryption-keys/{key_id}/retire`
+
+**Audit logs**
+- `GET /v1/audit-logs` — read events (`logs:read`), tenant-scoped, filter + paginate.
+
+## Auth & permissions
+
+- **API key** (service-to-service) with permissions loaded from the key record (D11).
+- Middleware: validate key → load permission set → compare against endpoint's required permission.
+- Permissions: `tokens:create`, `tokens:read`, `tokens:delete`, `logs:read`, key/admin perms.
+- Audit logging is **automatic**; clients cannot submit arbitrary log records.
+
+## Phases
+
+1. Auth + tenant isolation (`tenant_id` on tokens, permission middleware).
+2. KMS-backed key lifecycle (rotate/retire endpoints wired to `key_version`).
+3. Revocation + retention (crypto-shred) + audit-log table.
+4. Redis read cache; batch token endpoints.
+5. Go port + benchmark (k6/wrk) vs Python.
+
+---
+
+## Design decisions
+
+Each decision states the chosen option, the alternatives considered, and the rationale.
+
+### D1 — Data store layout
+- **Chosen:** one Postgres "vault" DB.
+- **Alternatives:** two DBs (PII + non-PII) as the original doc; separate Postgres instances.
+- **Why:** the security boundary is encryption + authz, not physical separation. One DB is simpler to operate and keeps writes transactionally consistent; splitting adds cross-DB consistency work with little gain at this scale. Revisit only if a regulator mandates isolation.
+
+### D2 — KMS implementation
+- **Chosen:** in-DB `key_version` table now, hidden behind a `KMSClient` interface.
+- **Alternatives:** AWS KMS / GCP KMS; HashiCorp Vault Transit.
+- **Why:** no cloud credentials or cost for dev, and the interface means swapping to a real KMS is a config change, not a rewrite.
+
+### D3 — DEK source
+- **Chosen:** generate the DEK locally; KMS/master key only wraps/unwraps it.
+- **Alternatives:** KMS `GenerateDataKey` per record.
+- **Why:** avoids a KMS network round-trip on every write (latency + per-call cost) while giving the same protection. The master key — the secret that must be guarded — still lives only in the KMS.
+
+### D4 — Searchable PII
+- **Chosen:** non-deterministic encryption (random DEK+IV); add an opt-in blind index (HMAC of the normalized value) only for fields that need equality search.
+- **Alternatives:** deterministic encryption (searchable, leaks equality); no search at all.
+- **Why:** randomized encryption is the secure default; deterministic leaks patterns across records. A blind index gives lookup without exposing plaintext, scoped to just the fields that require it.
+
+### D5 — Key hierarchy
+- **Chosen:** three tiers — KMS root key → per-tenant master key → per-record DEK.
+- **Alternatives:** two tiers (master → DEK); direct master encryption of payload.
+- **Why:** root key never leaves the KMS; per-tenant master keys enable per-tenant rotation and isolation; per-record DEKs limit blast radius and let us rotate without re-encrypting the payload.
+
+### D6 — Delete semantics
+- **Chosen:** soft-revoke (deny access) + scheduled crypto-shred (destroy `encrypted_dek`) after the retention window.
+- **Alternatives:** hard delete immediately; soft-revoke only.
+- **Why:** immediate hard delete breaks audit/retention; soft-only fails GDPR erasure. Crypto-shred makes the data permanently unrecoverable while keeping the audit row intact.
+
+### D7 — API-key storage
+- **Chosen:** store a hash (Argon2id) of the key; show the raw key once at create/rotate.
+- **Alternatives:** plaintext; reversible encryption.
+- **Why:** keys are only ever verified, never read back, so a one-way hash suffices and shrinks the blast radius. Reversible encryption adds a second secret to protect and allows secret recovery we don't want.
+
+### D8 — AAD binding
+- **Chosen:** bind `token_id` + `tenant_id` + `key_version` as GCM Additional Authenticated Data.
+- **Alternatives:** no AAD.
+- **Why:** authenticates the record's context, so an attacker with DB access cannot swap ciphertext between rows or tenants. Near-zero cost.
+
+### D9 — Tenant bootstrap auth
+- **Chosen:** a platform-admin credential (out-of-band bootstrap token) authorizes the first tenant creation; later tenants are created via an admin-only path.
+- **Alternatives:** open self-serve signup; email-verified signup.
+- **Why:** tenant creation provisions a KMS key and must be privileged. A bootstrap admin key solves the chicken-and-egg (no API key exists yet) and blocks abuse; self-serve can be layered on later.
+
+### D10 — Service model
+- **Chosen:** tokenization vault — `token_id` is an opaque handle; callers never receive keys or ciphertext, only PII via an authorized read.
+- **Alternatives:** encryption-as-a-service returning ciphertext for the client to store.
+- **Why:** centralizing ciphertext lets us enforce access control and revocation in one place and keeps clients simple. Client-side ciphertext storage would push key management and policy onto every caller.
+
+### D11 — Auth mechanism
+- **Chosen:** API keys for service-to-service callers, with permissions stored on the key record.
+- **Alternatives:** JWT with permissions in claims.
+- **Why:** callers are backend services, so long-lived, centrally revocable API keys fit better than short-lived user tokens; permission changes take effect immediately without token reissue. JWT can be added for user-facing flows later.
