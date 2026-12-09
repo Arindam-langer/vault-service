@@ -10,49 +10,51 @@ Rough engineering notes, open design questions, and iteration checklists moved o
 
 ### 1. OpenBao integration
 
-- [ ] Enable OpenBao Transit Secrets Engine.
-- [ ] Create the single tenant's master encryption key in OpenBao.
-- [ ] Implement a KMS client abstraction with:
+- [x] Enable OpenBao Transit Secrets Engine. (`helper/openbao.py`: `enable_transit()`, verified via `scripts/setup_openbao.py`)
+- [x] Create the single tenant's master encryption key in OpenBao. (`helper/openbao.py`: `create_key()`, `vault-master-key`)
+- [x] Implement OpenBao client functions (kept as plain functions per KISS instead of a `Protocol`/class):
   - `encrypt_dek()`
   - `decrypt_dek()`
   - `rewrap_dek()`
   - `rotate_key()`
   - `get_key_metadata()`
-- [ ] Replace local `aes_key_wrap()` with OpenBao Transit encryption.
-- [ ] Store OpenBao's encrypted DEK ciphertext in PostgreSQL.
-- [ ] Store the key version separately in `key_version` for database querying.
-- [ ] Use the version embedded in OpenBao ciphertext as the authoritative version.
-- [ ] Ensure OpenBao automatically selects the appropriate key version during decryption.
+- [x] Replace local `aes_key_wrap()` with OpenBao Transit encryption. (`helper/crypto.py`)
+- [x] Store OpenBao's encrypted DEK ciphertext in PostgreSQL. (`vault:v<N>:...`)
+- [x] Store the key version separately in `key_version` for database querying.
+- [x] Use the version embedded in OpenBao ciphertext as the authoritative version. (`parse_key_version()`)
+- [x] Ensure OpenBao automatically selects the appropriate key version during decryption.
+
+> **Note:** Replaced local `aes_key_wrap()` / `MASTER_KEY` / `KEY_VERSION` in `helper/crypto.py` with `helper/openbao.py` so `Token.key_version` comes straight from OpenBao's `vault:v<N>:...` ciphertext instead of `.env`. Verified end-to-end with `scripts/test_openbao.py`, `scripts/test_crypto.py`, and `scripts/test_db.py`.
 
 ### 2. Key rotation
 
-- [ ] Implement master key rotation through OpenBao.
-- [ ] Ensure new DEKs are wrapped using the latest key version.
-- [ ] Ensure existing DEKs remain decryptable using their original key versions.
+- [x] Implement master key rotation through OpenBao. (`POST /keys/{key_id}/rotate`)
+- [x] Ensure new DEKs are wrapped using the latest key version.
+- [x] Ensure existing DEKs remain decryptable using their original key versions.
 - [ ] Implement a background worker to rewrap existing DEKs using OpenBao Transit.
-- [ ] Implement lazy rewrapping during data retrieval:
+- [x] Implement lazy rewrapping during data retrieval:
   - Identify the record's wrapping key version.
   - Decrypt the DEK through OpenBao for PII retrieval.
   - Rewrap the DEK through OpenBao using the latest version.
   - Update `encrypted_dek` and `key_version`.
   - Return the decrypted PII.
-- [ ] Keep PII ciphertext, IV and authentication tag unchanged during routine rotation.
+- [x] Keep PII ciphertext, IV and authentication tag unchanged during routine rotation.
 
 ### 3. Concurrency
 
-- [ ] Implement optimistic concurrency checks when updating DEKs.
-- [ ] Check the previously retrieved `key_version` before updating.
-- [ ] Update `encrypted_dek` and `key_version` together.
-- [ ] Prevent stale background-worker or read-request updates from overwriting newer values.
+- [x] Implement optimistic concurrency checks when updating DEKs.
+- [x] Check the previously retrieved `key_version` before updating.
+- [x] Update `encrypted_dek` and `key_version` together.
+- [x] Prevent stale background-worker or read-request updates from overwriting newer values.
 
 ### 4. Migration completion and old-key retirement
 
 - [ ] Define a snapshot boundary for records existing when rotation begins.
-- [ ] Ensure new records created after rotation use the latest key version.
+- [x] Ensure new records created after rotation use the latest key version.
 - [ ] Migrate records belonging to the initial snapshot.
 - [ ] Track completion against the snapshot.
 - [ ] Retire the previous key version after migration completes and backup-retention requirements are satisfied.
-- [ ] Configure OpenBao's minimum decryption version and key trimming when safe.
+- [ ] Configure OpenBao's minimum decryption version and key trimming when safe. (`min_decryption_version` via `POST /keys/{key_id}/revoke` done; key trimming left)
 
 ### 5. Initial migration
 

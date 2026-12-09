@@ -38,3 +38,20 @@ def update_token(
     session.refresh(token)
 
     return token
+
+
+def update_wrapped_dek(
+    session: Session,
+    token_id: str,
+    expected_version: str,
+    encrypted_dek: str,
+    key_version: str,
+) -> bool:
+    statement = (
+        update(Token)
+        .where(Token.token_id == token_id, Token.key_version == expected_version)
+        .values(encrypted_dek=encrypted_dek, key_version=key_version)
+    )
+    result = session.exec(statement)
+    session.commit()
+    return result.rowcount == 1

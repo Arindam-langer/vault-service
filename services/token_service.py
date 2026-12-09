@@ -3,7 +3,8 @@ import logging
 from fastapi import HTTPException, status
 
 from helper.crypto import encrypt_data, decrypt_data
-from db.crud import create_token, get_token, update_token
+from helper.openbao import get_key_metadata, rewrap_dek
+from db.crud import create_token, get_token, update_token, update_wrapped_dek
 from db.models import Token
 from models.models import TokenColumn
 
@@ -64,17 +65,8 @@ def get_token_service(session, token_id):
             detail="Token is already revoked",
         )
 
-    token = Token(
-        token_id=db_data.token_id,
-        ciphertext=db_data.ciphertext,
-        auth_tag=db_data.auth_tag,
-        iv=db_data.iv,
-        key_version=db_data.key_version,
-        encrypted_dek=db_data.encrypted_dek,
-    )
-
     try:
-        pii_data = decrypt_data(token)
+        pii_data = decrypt_data(db_data)
         logger.info("Decrypted token payload", extra={"token_id": token_id})
     except Exception as exc:
         logger.exception("Decryption failed for token", extra={"token_id": token_id})
@@ -82,6 +74,25 @@ def get_token_service(session, token_id):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to decrypt token payload",
         ) from exc
+
+    try:
+        latest_version = get_key_metadata()["latest_version"]
+        if int(db_data.key_version) < latest_version:
+            new_encrypted_dek, new_version = rewrap_dek(db_data.encrypted_dek)
+            updated = update_wrapped_dek(
+                session,
+                token_id=token_id,
+                expected_version=db_data.key_version,
+                encrypted_dek=new_encrypted_dek,
+                key_version=new_version,
+            )
+            if updated:
+                logger.info(
+                    "Lazy-rewrapped DEK on read",
+                    extra={"token_id": token_id, "from_version": db_data.key_version, "to_version": new_version},
+                )
+    except Exception:
+        logger.warning("Lazy rewrap failed during read", extra={"token_id": token_id}, exc_info=True)
 
     return {
         "token_id": token_id,

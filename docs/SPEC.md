@@ -112,9 +112,9 @@ Each decision states the chosen option, the alternatives considered, and the rat
 - **Why:** the security boundary is encryption + authz, not physical separation. One DB is simpler to operate and keeps writes transactionally consistent; splitting adds cross-DB consistency work with little gain at this scale. Revisit only if a regulator mandates isolation.
 
 ### D2 — KMS implementation
-- **Chosen:** in-DB `key_version` table now, hidden behind a `KMSClient` interface.
-- **Alternatives:** AWS KMS / GCP KMS; HashiCorp Vault Transit.
-- **Why:** no cloud credentials or cost for dev, and the interface means swapping to a real KMS is a config change, not a rewrite.
+- **Chosen:** OpenBao Transit Secrets Engine wrapped in plain functions in `helper/openbao.py` (`enable_transit`, `create_key`, `encrypt_dek`, `decrypt_dek`, `rewrap_dek`, `rotate_key`, `get_key_metadata`) using one shared `requests.Session` with a 5s timeout.
+- **Alternatives:** `Protocol`/class interface up front (like Go interfaces); direct HTTP calls inside `crypto.py` / services; AWS KMS / GCP KMS.
+- **Why:** keeps OpenBao URLs, `X-Vault-Token` headers, and base64/JSON handling out of `crypto.py`, while staying KISS with zero class/interface boilerplate while we only have one KMS and one tenant. If we add another KMS later, we can extract an interface then.
 
 ### D3 — DEK source
 - **Chosen:** generate the DEK locally; KMS/master key only wraps/unwraps it.
@@ -160,3 +160,8 @@ Each decision states the chosen option, the alternatives considered, and the rat
 - **Chosen:** API keys for service-to-service callers, with permissions stored on the key record.
 - **Alternatives:** JWT with permissions in claims.
 - **Why:** callers are backend services, so long-lived, centrally revocable API keys fit better than short-lived user tokens; permission changes take effect immediately without token reissue. JWT can be added for user-facing flows later.
+
+### D12 — Container memory locking (`IPC_LOCK`)
+- **Chosen:** grant `cap_add: [IPC_LOCK]` to the OpenBao container in `docker-compose.yml`.
+- **Alternatives:** default container capabilities (no `IPC_LOCK`); setting `disable_mlock: true`.
+- **Why:** OpenBao holds unseal keys and Transit master keys in memory and calls `mlock()` so the Linux kernel cannot swap those pages to disk. Without `IPC_LOCK`, production OpenBao refuses to start when `disable_mlock` is off, and dev mode runs without memory pinning—meaning memory pressure could leak key material to swap.
