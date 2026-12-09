@@ -3,14 +3,32 @@ services:
     image: postgres:17
     restart: unless-stopped
     environment:
-       POSTGRES_USER: ${POSTGRES_USER}
-       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-       POSTGRES_DB: ${POSTGRES_DB}
+       POSTGRES_USER: ${VAULT_DB_USER}
+       POSTGRES_PASSWORD: ${VAULT_DB_PASSWORD}
+       POSTGRES_DB: ${VAULT_DB_NAME}
     ports:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app"]
+      test: ["CMD-SHELL", "pg_isready -U ${VAULT_DB_USER} -d ${VAULT_DB_NAME}"]
+
+  openbao:
+    image: openbao/openbao:latest
+    restart: unless-stopped
+    ports:
+      - "8200:8200"
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ${ROOT_TOKEN}
+      BAO_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
+    command: server -dev
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      test: ["CMD-SHELL", "bao status -address=${BAO_ADDR} || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
