@@ -13,9 +13,10 @@ logger = logging.getLogger(__name__)
 
 def create_token_service(session, pii_data):
     try:
-        token, token_id = encrypt_data(pii_data)
+        token = encrypt_data(pii_data)
         logger.info(
-            "Encrypted PII payload and generated token", extra={"token_id": token_id}
+            "Encrypted PII payload and generated token",
+            extra={"token_id": token.token_id},
         )
     except Exception as exc:
         logger.exception("Encryption failed for PII payload")
@@ -24,29 +25,20 @@ def create_token_service(session, pii_data):
             detail="Failed to encrypt PII data",
         ) from exc
 
-    data = Token(
-        token_id=token_id,
-        ciphertext=token.ciphertext,
-        auth_tag=token.auth_tag,
-        iv=token.iv,
-        key_version=token.key_version,
-        encrypted_dek=token.encrypted_dek,
-    )
-
     try:
-        create_token(session, data)
-        logger.info("Persisted token to database", extra={"token_id": token_id})
+        create_token(session, token)
+        logger.info("Persisted token to database", extra={"token_id": token.token_id})
     except Exception as exc:
         session.rollback()
         logger.exception(
-            "Database persist failed for token", extra={"token_id": token_id}
+            "Database persist failed for token", extra={"token_id": token.token_id}
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to persist token in database",
         ) from exc
 
-    return {"tokenId": token_id}
+    return {"tokenId": token.token_id}
 
 
 def get_token_service(session, token_id):
@@ -89,10 +81,18 @@ def get_token_service(session, token_id):
             if updated:
                 logger.info(
                     "Lazy-rewrapped DEK on read",
-                    extra={"token_id": token_id, "from_version": db_data.key_version, "to_version": new_version},
+                    extra={
+                        "token_id": token_id,
+                        "from_version": db_data.key_version,
+                        "to_version": new_version,
+                    },
                 )
     except Exception:
-        logger.warning("Lazy rewrap failed during read", extra={"token_id": token_id}, exc_info=True)
+        logger.warning(
+            "Lazy rewrap failed during read",
+            extra={"token_id": token_id},
+            exc_info=True,
+        )
 
     return {
         "token_id": token_id,

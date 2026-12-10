@@ -56,20 +56,12 @@ Rough engineering notes, open design questions, and iteration checklists moved o
 - [ ] Retire the previous key version after migration completes and backup-retention requirements are satisfied.
 - [ ] Configure OpenBao's minimum decryption version and key trimming when safe. (`min_decryption_version` via `POST /keys/{key_id}/revoke` done; key trimming left)
 
-### 5. Initial migration
-
-- [ ] Identify existing records encrypted using the current local AES Key Wrap implementation.
-- [ ] Unwrap their DEKs using the existing master key.
-- [ ] Wrap those DEKs using OpenBao Transit.
-- [ ] Update their `encrypted_dek` and `key_version`.
-- [ ] Preserve existing PII ciphertext, IV and authentication tags.
-
-### 6. Explicitly postponed
+### 5. Explicitly postponed
 
 - Migration job progress tracking and recovery.
 - Read failure handling when decryption succeeds but rewrapping fails.
-- API-key authenticated rotation endpoint.
-- Multi-tenant authentication and tenant isolation.
+
+Moved out of postponed, now part 2 of v1: API-key auth on every endpoint (including rotation), multi-tenant auth and tenant isolation.
 
 ---
 
@@ -123,8 +115,8 @@ The checklist came from an AI suggestion after the basics were done.
 
 ### Code TODOs (from review)
 
-- Bind `token_id` as AAD in `encrypt_data` and `decrypt_data`.
+- [x] Bind `token_id` as AAD in `encrypt_data` and `decrypt_data`. (test: `test_swapped_row_does_not_decrypt_under_another_token_id`)
 - Look up the master key by `token.key_version` in `decrypt_data`. It currently always uses the current `master_key`.
 - Use `model_dump(mode="json")` or `model_dump_json()` so non-JSON-native types do not break serialization.
 - Catch `InvalidTag` and `InvalidUnwrap` and return a generic failure.
-- `encrypt_data` returns `token_id` twice (inside `Token` and as a separate value). Drop the redundant one.
+- [x] `encrypt_data` returns `token_id` twice (inside `Token` and as a separate value). Drop the redundant one.

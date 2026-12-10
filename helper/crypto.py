@@ -14,16 +14,16 @@ def create_token_id() -> str:
     return f"token_{uuid.uuid4()}"
 
 
-def encrypt_data(data: PII_data) -> tuple[Token, str]:
+def encrypt_data(data: PII_data) -> Token:
     token_id = create_token_id()
     plaintext = json.dumps(data.model_dump(mode="json")).encode("utf-8")
 
     dek = AESGCM.generate_key(bit_length=256)
     iv = os.urandom(12)
-    encrypted = AESGCM(dek).encrypt(iv, plaintext, None)
+    encrypted = AESGCM(dek).encrypt(iv, plaintext, token_id.encode("utf-8"))
     ciphertext = encrypted[:-16]
     auth_tag = encrypted[-16:]
-
+    # encrypt the dek
     encrypted_dek, key_version = encrypt_dek(dek)
 
     encrypted_data = Token(
@@ -34,7 +34,7 @@ def encrypt_data(data: PII_data) -> tuple[Token, str]:
         encrypted_dek=encrypted_dek,
         key_version=key_version,
     )
-    return encrypted_data, token_id
+    return encrypted_data
 
 
 def decrypt_data(token: Token) -> PII_data:
@@ -43,7 +43,9 @@ def decrypt_data(token: Token) -> PII_data:
     iv = base64.b64decode(token.iv)
 
     dek = decrypt_dek(token.encrypted_dek)
-    plaintext = AESGCM(dek).decrypt(iv, ciphertext + auth_tag, None)
+    plaintext = AESGCM(dek).decrypt(
+        iv, ciphertext + auth_tag, token.token_id.encode("utf-8")
+    )
 
     pii = json.loads(plaintext.decode("utf-8"))
     return PII_data.model_validate(pii)
