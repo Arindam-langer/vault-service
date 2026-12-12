@@ -29,7 +29,7 @@ target_metadata = SQLModel.metadata
 
 
 def get_database_url() -> str:
-    url = os.getenv("DATABASE_URL")
+    url = os.getenv("VAULT_DATABASE_URL")
     if url:
         return url
     return config.get_main_option("sqlalchemy.url")

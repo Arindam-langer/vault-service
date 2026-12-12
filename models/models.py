@@ -17,6 +17,13 @@ class TokenColumn(str, Enum):
     REVOKED = "revoked"
 
 
+class Permission(str, Enum):
+    TOKENS_CREATE = "tokens:create"
+    TOKENS_READ = "tokens:read"
+    TOKENS_DELETE = "tokens:delete"
+    LOGS_READ = "logs:read"
+
+
 class KeyStatus(str, Enum):
     ACTIVE = "active"
     MIGRATE = "migrate"
