@@ -12,16 +12,13 @@ from services.apikey_service import (
     rotate_apikey_service,
 )
 
-# admin token only for now. once require_permission exists, swap to
-# "admin token OR an api key with keys:read / keys:manage"
+# admin token only for now
+# later: admin token OR an api key with keys:read / keys:manage
 router = APIRouter(prefix="/v1", tags=["API_KEYS"], dependencies=[Depends(require_admin)])
 
-# admin can do everything, on every tenant
-ADMIN_PERMISSIONS = set(Permission)
-ADMIN_TENANT = None
-
 # plain def, not async: argon2 is slow on purpose and the db calls block.
-# fastapi runs plain def routes in a thread so they don't freeze other requests.
+# fastapi runs plain def routes in a thread so they dont freeze other requests.
+# response_model=APIKeyRes makes sure key_hash never goes out
 
 
 @router.post(
@@ -31,7 +28,7 @@ ADMIN_TENANT = None
     response_model_exclude_none=True,
 )
 def create_apikey(tenant_id: str, data: APIKeyReq, session: Session = Depends(get_session)):
-    return create_apikey_service(session, tenant_id, data, caller_permissions=ADMIN_PERMISSIONS)
+    return create_apikey_service(session, tenant_id, data)
 
 
 @router.get(
@@ -53,13 +50,7 @@ def change_permissions(
     permissions: list[Permission] = Body(embed=True, min_length=1),
     session: Session = Depends(get_session),
 ):
-    return change_apikey_permission_service(
-        session,
-        api_key_id,
-        permissions,
-        caller_permissions=ADMIN_PERMISSIONS,
-        caller_tenant_id=ADMIN_TENANT,
-    )
+    return change_apikey_permission_service(session, api_key_id, permissions)
 
 
 @router.post(
@@ -68,7 +59,7 @@ def change_permissions(
     response_model_exclude_none=True,
 )
 def rotate_apikey(api_key_id: str, session: Session = Depends(get_session)):
-    return rotate_apikey_service(session, api_key_id, caller_tenant_id=ADMIN_TENANT)
+    return rotate_apikey_service(session, api_key_id)
 
 
 @router.delete(
@@ -77,4 +68,4 @@ def rotate_apikey(api_key_id: str, session: Session = Depends(get_session)):
     response_model_exclude_none=True,
 )
 def revoke_apikey(api_key_id: str, session: Session = Depends(get_session)):
-    return revoke_apikey_service(session, api_key_id, caller_tenant_id=ADMIN_TENANT)
+    return revoke_apikey_service(session, api_key_id)

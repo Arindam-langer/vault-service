@@ -28,15 +28,6 @@ def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
         )
 
 
-# same 401 for every bad key so nobody can tell a fake key from a revoked one
-# the header tells the client we want a bearer token
-_INVALID_KEY = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="invalid api key",
-    headers={"WWW-Authenticate": "Bearer"},
-)
-
-
 def require_permission(needed: Permission):
     # caller: APIKey = Depends(require_permission(Permission.TOKENS_READ))
 
@@ -46,12 +37,18 @@ def require_permission(needed: Permission):
     ) -> APIKey:
         # header looks like "Bearer vk_3302401e_Kr9x...", the word bearer can be any case
         scheme, _, raw_key = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not raw_key:
-            raise _INVALID_KEY
+        row = None
+        if scheme.lower() == "bearer" and raw_key:
+            row = verify_apikey(session, raw_key)
 
-        row = verify_apikey(session, raw_key)
+        # same 401 for every bad key so nobody can tell a fake key from a revoked one
+        # the header tells the client we want a bearer token
         if row is None:
-            raise _INVALID_KEY
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="invalid api key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
         # key is real, now is it allowed to do this
         if needed.value not in row.permissions:

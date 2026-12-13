@@ -96,7 +96,7 @@ Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9)
   - `encryption:rotate` (rotate / retire the tenant's KMS key)
 - Every API-key permission is scoped to the caller's own tenant. Creating and deleting tenants is **not** an API-key permission; only the bootstrap admin token can do it (D9).
 - Verify flow (D15): take the prefix (first 11 chars, e.g. `vk_3302401e`) → find the row by prefix → argon2 verify the full key against that row's hash → check `status = active` and not past `expires_at` → check the route's permission is in the list. Any failure before the permission check is the same `401 invalid api key`; a missing permission is `403`. The route gets the key row back and uses its `tenant_id`; the tenant is never taken from the request body.
-- No privilege escalation: when creating a key or updating permissions, the requested permissions must be a subset of the caller's own permissions, else 403.
+- No privilege escalation (add when API keys can call the key routes; while only the admin token can, it always passes): when creating a key or updating permissions, the requested permissions must be a subset of the caller's own permissions, else 403.
 - Audit logging is **automatic**; clients cannot submit arbitrary log records.
 
 ## Phases
