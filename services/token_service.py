@@ -4,16 +4,16 @@ from fastapi import HTTPException, status
 
 from helper.crypto import encrypt_data, decrypt_data
 from helper.openbao import get_key_metadata, rewrap_dek
-from db.crud import create_token, get_token, update_token, update_wrapped_dek
-from db.models import Token
+from db.token_crud import create_token, get_token, update_token, update_wrapped_dek
 from models.models import TokenColumn
 
 logger = logging.getLogger(__name__)
 
 
-def create_token_service(session, pii_data):
+def create_token_service(session, pii_data, tenant_id):
     try:
         token = encrypt_data(pii_data)
+        token.tenant_id = tenant_id  # always from the api key, never from the request
         logger.info(
             "Encrypted PII payload and generated token",
             extra={"token_id": token.token_id},
@@ -41,8 +41,8 @@ def create_token_service(session, pii_data):
     return {"tokenId": token.token_id}
 
 
-def get_token_service(session, token_id):
-    db_data = get_token(session, token_id)
+def get_token_service(session, token_id, tenant_id):
+    db_data = get_token(session, token_id, tenant_id)
 
     if db_data is None:
         logger.warning("Token not found", extra={"token_id": token_id})
@@ -100,10 +100,11 @@ def get_token_service(session, token_id):
     }
 
 
-def revoke_token_service(session, token_id):
+def revoke_token_service(session, token_id, tenant_id):
     updated_token = update_token(
         session,
         token_id,
+        tenant_id,
         column=TokenColumn.REVOKED,
         value=True,
     )

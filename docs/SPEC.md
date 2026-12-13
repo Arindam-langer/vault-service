@@ -17,10 +17,10 @@
 ## Entities
 
 ### Tenant
-`tenant_id`, `name`, `created_at`, `status`
+`tenant_id`, `name`, `kms_key_name`, `created_at`, `status` (D14)
 
 ### API key
-`api_key_id`, `tenant_id`, `key_hash`, `permissions[]`, `status`, `created_at`, `updated_at` (D7)
+`api_key_id`, `tenant_id`, `key_name`, `key_prefix`, `key_hash`, `permissions[]`, `status`, `created_at`, `updated_at`, `expires_at`, `revoked_at` (D7)
 
 ### Key version (KMS)
 `tenant_id`, `key_version`, `encrypted_master_key`, `status` (`active` | `migrate` | `retired`), `created_at`, `updated_at`
@@ -37,7 +37,7 @@
 1. Validate API key + `tokens:create` permission; resolve tenant.
 2. Generate a random 256-bit **DEK** for this record (D3).
 3. Generate a random 96-bit **IV**.
-4. `AES-256-GCM(DEK, IV, plaintext, AAD)` → ciphertext + auth tag; `AAD = token_id + tenant_id + key_version` (D8).
+4. `AES-256-GCM(DEK, IV, plaintext, AAD)` → ciphertext + auth tag; `AAD = token_id + tenant_id` (D8).
 5. Wrap DEK with the tenant's master key (`aes_key_wrap`) → `encrypted_dek`.
 6. Store ciphertext, iv, auth_tag, encrypted_dek, key_version, tenant_id.
 7. Return opaque `token_id`.
@@ -63,15 +63,15 @@
 Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9).
 
 **Tenants**
-- `POST /v1/tenants` — create tenant + provision KMS key.
-- `DELETE /v1/tenants/{tenant_id}` — delete tenant (keys, PII, retention, key lifecycle).
+- `POST /v1/tenants` — create tenant + provision KMS key. Admin token only (D9).
+- `DELETE /v1/tenants/{tenant_id}` — delete tenant (keys, PII, retention, key lifecycle). Admin token only (D9).
 
 **API keys**
-- `POST /v1/tenants/{tenant_id}/api-keys` — create key; default permission = token CRUD.
-- `GET /v1/tenants/{tenant_id}/api-keys` — list metadata (never raw keys).
-- `PATCH /v1/api-keys/{api_key_id}/permissions` — update permissions.
-- `POST /v1/api-keys/{api_key_id}/rotate` — new raw key, old invalidated.
-- `DELETE /v1/api-keys/{api_key_id}` — revoke key.
+- `POST /v1/tenants/{tenant_id}/api-keys` — create key; default permissions = token CRUD (`tokens:create`, `tokens:read`, `tokens:delete`). Needs `keys:manage`.
+- `GET /v1/tenants/{tenant_id}/api-keys` — list metadata (never raw keys or hashes). Needs `keys:read`.
+- `PATCH /v1/api-keys/{api_key_id}/permissions` — update permissions. Needs `keys:manage`.
+- `POST /v1/api-keys/{api_key_id}/rotate` — new raw key, old invalidated. Needs `keys:manage`.
+- `DELETE /v1/api-keys/{api_key_id}` — revoke key (sets `status` + `revoked_at`, row is kept for audit). Needs `keys:manage`.
 
 **PII tokens**
 - `POST /v1/tokens` — create token (`tokens:create`).
@@ -79,8 +79,8 @@ Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9)
 - `DELETE /v1/tokens/{token_id}` — revoke/delete (`tokens:delete`).
 
 **Encryption keys**
-- `POST /v1/tenants/{tenant_id}/encryption-keys/rotate`
-- `POST /v1/tenants/{tenant_id}/encryption-keys/{key_id}/retire`
+- `POST /v1/tenants/{tenant_id}/encryption-keys/rotate` — needs `encryption:rotate`.
+- `POST /v1/tenants/{tenant_id}/encryption-keys/{key_id}/retire` — needs `encryption:rotate`.
 
 **Audit logs**
 - `GET /v1/audit-logs` — read events (`logs:read`), tenant-scoped, filter + paginate.
@@ -89,7 +89,14 @@ Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9)
 
 - **API key** (service-to-service) with permissions loaded from the key record (D11).
 - Middleware: validate key → load permission set → compare against endpoint's required permission.
-- Permissions: `tokens:create`, `tokens:read`, `tokens:delete`, `logs:read`, key/admin perms.
+- Permissions (D13):
+  - `tokens:create`, `tokens:read`, `tokens:delete` (token-level revoke)
+  - `logs:read`
+  - `keys:read` (list API keys), `keys:manage` (create, update permissions, rotate, revoke API keys)
+  - `encryption:rotate` (rotate / retire the tenant's KMS key)
+- Every API-key permission is scoped to the caller's own tenant. Creating and deleting tenants is **not** an API-key permission; only the bootstrap admin token can do it (D9).
+- Verify flow (D15): take the prefix (first 11 chars, e.g. `vk_3302401e`) → find the row by prefix → argon2 verify the full key against that row's hash → check `status = active` and not past `expires_at` → check the route's permission is in the list. Any failure before the permission check is the same `401 invalid api key`; a missing permission is `403`. The route gets the key row back and uses its `tenant_id`; the tenant is never taken from the request body.
+- No privilege escalation: when creating a key or updating permissions, the requested permissions must be a subset of the caller's own permissions, else 403.
 - Audit logging is **automatic**; clients cannot submit arbitrary log records.
 
 ## Phases
@@ -142,7 +149,7 @@ Each decision states the chosen option, the alternatives considered, and the rat
 - **Why:** keys are only ever verified, never read back, so a one-way hash suffices and shrinks the blast radius. Reversible encryption adds a second secret to protect and allows secret recovery we don't want.
 
 ### D8 — AAD binding
-- **Chosen:** bind `token_id` + `tenant_id` + `key_version` as GCM Additional Authenticated Data.
+- **Chosen:** bind `token_id` + `tenant_id` as GCM Additional Authenticated Data. Not `key_version`: a rewrap changes `key_version` without re-encrypting the payload, so including it would break decryption after the first rewrap.
 - **Alternatives:** no AAD.
 - **Why:** authenticates the record's context, so an attacker with DB access cannot swap ciphertext between rows or tenants. Near-zero cost.
 
@@ -165,3 +172,22 @@ Each decision states the chosen option, the alternatives considered, and the rat
 - **Chosen:** grant `cap_add: [IPC_LOCK]` to the OpenBao container in `docker-compose.yml`.
 - **Alternatives:** default container capabilities (no `IPC_LOCK`); setting `disable_mlock: true`.
 - **Why:** OpenBao holds unseal keys and Transit master keys in memory and calls `mlock()` so the Linux kernel cannot swap those pages to disk. Without `IPC_LOCK`, production OpenBao refuses to start when `disable_mlock` is off, and dev mode runs without memory pinning—meaning memory pressure could leak key material to swap.
+
+### D13 — Permission model
+- **Chosen:** one flat list of permissions on the API key, covering both token-level actions (`tokens:*`) and tenant-level management (`keys:*`, `encryption:rotate`, `logs:read`), all scoped to the key's tenant. Tenant create/delete stays with the bootstrap admin token. A key can only grant permissions it already holds.
+- **Alternatives:** separate admin keys per tenant; roles that bundle permissions.
+- **Why:** one list keeps the auth check the same for every endpoint (is the required permission in the key's list). Scoping to the tenant means a leaked key can never touch another tenant, and keeping tenant create/delete off API keys means one leaked key can't wipe a customer. The subset rule stops a `keys:manage` key from minting a key with full access. Edge case left for later: a tenant revoking its last `keys:manage` key; the admin token can recover it in v1.
+
+### D14 — Per-tenant KMS key name
+- **Chosen:** store `kms_key_name` on the tenant row, set to `tenant-{tenant_id}` at creation.
+- **Alternatives:** derive the key name from `tenant_id` in code, no column.
+- **Why:** day to day it behaves like the derived name, but the column lets us point a tenant at a brand new key (e.g. after a leak, where rotation isn't enough because old versions still decrypt) with a one-row update, lets tests use their own keys, and makes the key visible in the DB when debugging. Also leaves room for multiple vaults per tenant later.
+
+### D15 — API-key verify: no dummy hash, no `last_used_at`
+- **Chosen:** when the prefix isn't found, reject right away without running argon2. Don't track `last_used_at` on keys.
+- **Alternatives:** run argon2 against a dummy hash when the prefix isn't found, so every wrong key takes the same time; update `last_used_at` on every authenticated request.
+- **Why:**
+  - **Dummy hash:** without it, a made-up prefix gets rejected in ~1ms while a real prefix with a wrong secret takes ~50ms (argon2), so response timing reveals which prefixes exist. That leak is small: the prefix isn't secret, and the key still needs its 32 random secret bytes, which can't be guessed. The fix has a real cost: every request with a made-up prefix would burn a full argon2 hash (slow and memory-heavy on purpose), so a flood of junk keys turns into needless CPU and memory load. Not worth it for v1.
+  - **`last_used_at`:** it's one extra DB write on every request just to keep a timestamp. Audit logs already record who used which key and when, so the column adds load without adding information. Column dropped.
+- **Security improvement (revisit if):** if prefix enumeration ever matters (e.g. a security review flags it, or prefixes start meaning something), add the dummy-hash check together with per-IP rate limiting on failed auth, so the extra argon2 work can't be abused.
+

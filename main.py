@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from db.database import create_db_and_tables
-from routers import key_lifecycle_route, route, token_route
+from routers import apikey_route, key_lifecycle_route, route, tenant_route, token_route
 import logging
 
 logging.basicConfig(
@@ -26,3 +26,5 @@ app = FastAPI(
 app.include_router(route.router)
 app.include_router(token_route.router)
 app.include_router(key_lifecycle_route.router)
+app.include_router(tenant_route.router)
+app.include_router(apikey_route.router)

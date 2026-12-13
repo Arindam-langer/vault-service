@@ -1,7 +1,8 @@
 from enum import Enum
 from typing import Any
+from datetime import datetime
 
-from pydantic import RootModel
+from pydantic import RootModel, BaseModel, Field
 
 
 class PII_data(RootModel[dict[str, Any]]):
@@ -22,9 +23,57 @@ class Permission(str, Enum):
     TOKENS_READ = "tokens:read"
     TOKENS_DELETE = "tokens:delete"
     LOGS_READ = "logs:read"
+    KEYS_READ = "keys:read"  # list api keys
+    KEYS_MANAGE = "keys:manage"  # create, change perms, rotate, revoke api keys
+    ENCRYPTION_ROTATE = "encryption:rotate"  # rotate / retire the tenant's openbao key
 
 
 class KeyStatus(str, Enum):
     ACTIVE = "active"
     MIGRATE = "migrate"
     RETIRED = "retired"
+
+
+class APIKeyStatus(str, Enum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
+
+
+DEFAULT_PERMISSIONS = [
+    Permission.TOKENS_READ,
+    Permission.TOKENS_CREATE,
+    Permission.TOKENS_DELETE,
+]
+
+
+class APIKeyReq(BaseModel):
+    key_name: str = Field(min_length=1, max_length=100)
+    permissions: list[Permission] = Field(
+        default_factory=lambda: list(DEFAULT_PERMISSIONS), min_length=1
+    )
+    expires_at: datetime | None = None
+
+
+class APIKeyRes(BaseModel):
+    api_key_id: str
+    tenant_id: str
+    key_name: str
+    key_prefix: str
+    permissions: list[Permission]
+    status: APIKeyStatus
+    created_at: datetime
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    api_key: str | None = None
+
+
+class TenantReq(BaseModel):
+    tenant_name: str = Field(min_length=1, max_length=100)
+
+
+class TenantRes(BaseModel):
+    tenant_id: str
+    tenant_name: str
+    kms_key_name: str
+    status: str
+    created_at: datetime

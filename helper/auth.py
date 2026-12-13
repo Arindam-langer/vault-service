@@ -1,0 +1,63 @@
+import os
+import secrets
+
+from dotenv import load_dotenv
+from fastapi import Depends, Header, HTTPException, status
+from sqlmodel import Session
+
+from db.database import get_session
+from db.models import APIKey
+from models.models import Permission
+from services.apikey_service import verify_apikey
+
+load_dotenv()
+ADMIN_TOKEN = os.getenv("VAULT_ADMIN_TOKEN")
+
+
+def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
+    # the bootstrap admin token from .env (D9). only thing that can make tenants
+    # compare_digest takes the same time for a close guess and a wrong one so timing tells nothing
+    # missing header is a 401 too, not the 422 fastapi gives by default
+    if (
+        not ADMIN_TOKEN
+        or not x_admin_token
+        or not secrets.compare_digest(x_admin_token, ADMIN_TOKEN)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid admin token"
+        )
+
+
+# same 401 for every bad key so nobody can tell a fake key from a revoked one
+# the header tells the client we want a bearer token
+_INVALID_KEY = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="invalid api key",
+    headers={"WWW-Authenticate": "Bearer"},
+)
+
+
+def require_permission(needed: Permission):
+    # caller: APIKey = Depends(require_permission(Permission.TOKENS_READ))
+
+    def check(
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_session),
+    ) -> APIKey:
+        # header looks like "Bearer vk_3302401e_Kr9x...", the word bearer can be any case
+        scheme, _, raw_key = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not raw_key:
+            raise _INVALID_KEY
+
+        row = verify_apikey(session, raw_key)
+        if row is None:
+            raise _INVALID_KEY
+
+        # key is real, now is it allowed to do this
+        if needed.value not in row.permissions:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="missing permission"
+            )
+        return row
+
+    return check

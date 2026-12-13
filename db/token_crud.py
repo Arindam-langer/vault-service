@@ -16,18 +16,23 @@ def create_token(
 def get_token(
     session: Session,
     token_id: str,
+    tenant_id: str,
 ) -> Token | None:
-    statement = select(Token).where(Token.token_id == token_id)
+    # filter by tenant too, so another tenant's token just looks like it doesnt exist
+    statement = select(Token).where(
+        Token.token_id == token_id, Token.tenant_id == tenant_id
+    )
     return session.exec(statement).first()
 
 
 def update_token(
     session: Session,
     token_id: str,
+    tenant_id: str,
     column: TokenColumn,
     value,
 ) -> Token | None:
-    token = get_token(session, token_id)
+    token = get_token(session, token_id, tenant_id)
 
     if token is None:
         return None
@@ -55,3 +60,4 @@ def update_wrapped_dek(
     result = session.exec(statement)
     session.commit()
     return result.rowcount == 1
+

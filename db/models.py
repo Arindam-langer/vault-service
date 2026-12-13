@@ -49,5 +49,4 @@ class APIKey(SQLModel, table=True):
         default_factory=utcnow, sa_type=DateTime(timezone=True)
     )
     expires_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
-    last_used_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
     revoked_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))

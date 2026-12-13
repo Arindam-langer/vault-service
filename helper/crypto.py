@@ -1,21 +1,22 @@
 import base64
 import json
 import os
-import uuid
+import secrets
 
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from db.models import Token
 from helper.openbao import decrypt_dek, encrypt_dek
+from helper.helper import create_uuid
 from models.models import PII_data
 
-
-def create_token_id() -> str:
-    return f"token_{uuid.uuid4()}"
-
+APIKEY_PREFIX_LEN = 11  # "vk_" + 8 hex chars
+_hasher = PasswordHasher()
 
 def encrypt_data(data: PII_data) -> Token:
-    token_id = create_token_id()
+    token_id = create_uuid("token")
     plaintext = json.dumps(data.model_dump(mode="json")).encode("utf-8")
 
     dek = AESGCM.generate_key(bit_length=256)
@@ -49,3 +50,20 @@ def decrypt_data(token: Token) -> PII_data:
 
     pii = json.loads(plaintext.decode("utf-8"))
     return PII_data.model_validate(pii)
+
+def generate_apikey() -> tuple[str, str, str]:
+    """returns (raw_key, prefix, key_hash).
+    raw key is shown once, prefix is stored to find the row, hash is argon2id (salted)."""
+    prefix = "vk_" + secrets.token_hex(4)
+    raw_key = f"{prefix}_{secrets.token_urlsafe(32)}"
+    return raw_key, prefix, _hasher.hash(raw_key)
+
+
+def check_apikey(key_hash: str, raw_key: str) -> bool:
+    # argon2 pulls the salt out of the stored hash, hashes the raw key with it and compares
+    # it throws on a mismatch instead of giving False so we catch it here
+    try:
+        return _hasher.verify(key_hash, raw_key)
+    except VerifyMismatchError:
+        return False
+
