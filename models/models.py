@@ -46,6 +46,7 @@ class AuditOperation(str, Enum):
     ENCRYPTION_READ = "encryption:read"
     ENCRYPTION_ROTATE = "encryption:rotate"
     ENCRYPTION_RETIRE = "encryption:retire"
+    LOGS_READ = "logs:read"
 
 
 class AuditResult(str, Enum):

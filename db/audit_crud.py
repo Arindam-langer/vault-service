@@ -30,14 +30,12 @@ def create_audit_log(
 def list_audit_logs(
     session: Session,
     tenant_id: str,
+    token_id: str | None,
     limit: int,
     offset: int,
 ) -> list[AuditLog]:
-    statement = (
-        select(AuditLog)
-        .where(AuditLog.tenant_id == tenant_id)
-        .order_by(AuditLog.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    statement = select(AuditLog).where(AuditLog.tenant_id == tenant_id)
+    if token_id is not None:
+        statement = statement.where(AuditLog.token_id == token_id)
+    statement = statement.order_by(AuditLog.created_at.desc()).limit(limit).offset(offset)
     return list(session.exec(statement).all())
