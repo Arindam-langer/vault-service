@@ -1,8 +1,10 @@
+import logging
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+
 from db.database import create_db_and_tables
 from routers import apikey_route, key_lifecycle_route, route, tenant_route, token_route
-import logging
 
 logging.basicConfig(
     level=logging.INFO,

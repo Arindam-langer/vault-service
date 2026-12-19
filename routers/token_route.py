@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, status
+
 from db.database import get_session
 from db.models import APIKey
 from db.token_crud import Session
 from helper.auth import require_permission
-from models.models import PII_data, Permission
+from models.models import Permission, PII_data
 from services.token_service import (
     create_token_service,
     get_token_service,

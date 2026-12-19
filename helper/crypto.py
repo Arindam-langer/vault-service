@@ -8,8 +8,8 @@ from argon2.exceptions import VerifyMismatchError
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from db.models import Token
-from helper.openbao import decrypt_dek, encrypt_dek
 from helper.helper import create_uuid
+from helper.openbao import decrypt_dek, encrypt_dek
 from models.models import PII_data
 
 APIKEY_PREFIX_LEN = 11  # "vk_" + 8 hex chars

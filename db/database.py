@@ -1,6 +1,7 @@
-from sqlmodel import SQLModel, Session, create_engine
-from dotenv import load_dotenv
 import os
+
+from dotenv import load_dotenv
+from sqlmodel import Session, SQLModel, create_engine
 
 load_dotenv()
 DATABASE_URL = os.getenv("VAULT_DATABASE_URL")

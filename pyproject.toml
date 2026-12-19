@@ -3,23 +3,30 @@ name = "vault-service"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "alembic>=1.19.0",
-    "argon2-cffi>=25.1.0",
-    "cryptography>=50.0.0",
-    "fastapi[standard]>=0.141.1",
-    "psycopg2-binary>=2.9.12",
-    "python-dotenv>=1.2.2",
-    "requests>=2.34.2",
-    "sqlmodel>=0.0.39",
-    "uuid>=1.30",
+  "alembic>=1.19.0",
+  "argon2-cffi>=25.1.0",
+  "cryptography>=50.0.0",
+  "fastapi[standard]>=0.141.1",
+  "psycopg2-binary>=2.9.12",
+  "python-dotenv>=1.2.2",
+  "requests>=2.34.2",
+  "sqlmodel>=0.0.39",
+  "uuid>=1.30",
 ]
 [tool.fastapi]
 entrypoint = "main:app"
 
 [dependency-groups]
-dev = [
-    "pytest>=9.2.0",
-    "ruff>=0.17.8",
+dev = ["pytest>=9.2.0", "ruff>=0.17.8"]
+
+[tool.ruff.lint]
+select = [
+  "E", # style errors
+  "F", # real mistakes (unused imports, undefined names)
+  "I", # import sorting
+]
+ignore = [
+  "E501", # line too long
 ]
 
 [tool.pytest.ini_options]

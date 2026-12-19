@@ -56,7 +56,9 @@ def _delete_openbao_key(key_name: str) -> None:
         json={"deletion_allowed": True},
         timeout=TIMEOUT,
     ).raise_for_status()
-    _session.delete(_url(f"transit/keys/{key_name}"), timeout=TIMEOUT).raise_for_status()
+    _session.delete(
+        _url(f"transit/keys/{key_name}"), timeout=TIMEOUT
+    ).raise_for_status()
 
 
 @pytest.fixture(scope="session")

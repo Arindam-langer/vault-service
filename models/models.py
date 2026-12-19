@@ -1,8 +1,8 @@
+from datetime import datetime
 from enum import Enum
 from typing import Any
-from datetime import datetime
 
-from pydantic import RootModel, BaseModel, Field
+from pydantic import BaseModel, Field, RootModel
 
 
 class PII_data(RootModel[dict[str, Any]]):

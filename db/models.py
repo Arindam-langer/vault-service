@@ -1,7 +1,9 @@
 from datetime import datetime
+
 from sqlalchemy import Column, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
+
 from helper.helper import utcnow
 
 

@@ -1,6 +1,8 @@
 from sqlmodel import Session, select, update
-from .models import Token
+
 from models.models import TokenColumn
+
+from .models import Token
 
 
 def create_token(
