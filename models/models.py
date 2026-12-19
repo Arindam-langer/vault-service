@@ -21,7 +21,7 @@ class TokenColumn(str, Enum):
 class Permission(str, Enum):
     TOKENS_CREATE = "tokens:create"
     TOKENS_READ = "tokens:read"
-    TOKENS_DELETE = "tokens:delete"
+    TOKENS_REVOKE = "tokens:revoke"
     LOGS_READ = "logs:read"
     KEYS_READ = "keys:read"  # list api keys
     KEYS_MANAGE = "keys:manage"  # create, change perms, rotate, revoke api keys
@@ -39,10 +39,25 @@ class APIKeyStatus(str, Enum):
     REVOKED = "revoked"
 
 
+class AuditOperation(str, Enum):
+    TOKENS_CREATE = "tokens:create"
+    TOKENS_READ = "tokens:read"
+    TOKENS_REVOKE = "tokens:revoke"
+    ENCRYPTION_READ = "encryption:read"
+    ENCRYPTION_ROTATE = "encryption:rotate"
+    ENCRYPTION_RETIRE = "encryption:retire"
+
+
+class AuditResult(str, Enum):
+    SUCCESS = "success"
+    DENIED = "denied"
+    ERROR = "error"
+
+
 DEFAULT_PERMISSIONS = [
     Permission.TOKENS_READ,
     Permission.TOKENS_CREATE,
-    Permission.TOKENS_DELETE,
+    Permission.TOKENS_REVOKE,
 ]
 
 

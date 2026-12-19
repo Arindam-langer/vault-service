@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
+from db.audit_crud import create_audit_log
 from db.database import get_session
 from db.models import APIKey
 from db.token_crud import Session
 from helper.auth import require_permission
-from models.models import Permission, PII_data
+from models.models import AuditOperation, AuditResult, Permission, PII_data
 from services.token_service import (
     create_token_service,
     get_token_service,
@@ -25,30 +26,45 @@ router = APIRouter(prefix="/token", tags=["TOKEN"])
 def create_token(
     pii_data: PII_data,
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.TOKENS_CREATE)),
+    caller: APIKey = Depends(require_permission(Permission.TOKENS_CREATE, AuditOperation.TOKENS_CREATE)),
 ):
-    return create_token_service(
-        session=session, pii_data=pii_data, tenant_id=caller.tenant_id
-    )
+    try:
+        response = create_token_service(session=session, pii_data=pii_data, tenant_id=caller.tenant_id)
+    except HTTPException as exc:
+        result = AuditResult.ERROR if exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.TOKENS_CREATE, None, result)
+        raise
+    create_audit_log(session, caller, AuditOperation.TOKENS_CREATE, response["tokenId"], AuditResult.SUCCESS)
+    return response
 
 
 @router.get("/vault/{token_id}")
 def get_token(
     token_id: str,
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.TOKENS_READ)),
+    caller: APIKey = Depends(require_permission(Permission.TOKENS_READ, AuditOperation.TOKENS_READ)),
 ):
-    return get_token_service(
-        session=session, token_id=token_id, tenant_id=caller.tenant_id
-    )
+    try:
+        response = get_token_service(session=session, token_id=token_id, tenant_id=caller.tenant_id)
+    except HTTPException as exc:
+        result = AuditResult.ERROR if exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.TOKENS_READ, token_id, result)
+        raise
+    create_audit_log(session, caller, AuditOperation.TOKENS_READ, token_id, AuditResult.SUCCESS)
+    return response
 
 
 @router.delete("/vault/{token_id}")
-def delete_token(
+def revoke_token(
     token_id: str,
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.TOKENS_DELETE)),
+    caller: APIKey = Depends(require_permission(Permission.TOKENS_REVOKE, AuditOperation.TOKENS_REVOKE)),
 ):
-    return revoke_token_service(
-        session=session, token_id=token_id, tenant_id=caller.tenant_id
-    )
+    try:
+        response = revoke_token_service(session=session, token_id=token_id, tenant_id=caller.tenant_id)
+    except HTTPException as exc:
+        result = AuditResult.ERROR if exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.TOKENS_REVOKE, token_id, result)
+        raise
+    create_audit_log(session, caller, AuditOperation.TOKENS_REVOKE, token_id, AuditResult.SUCCESS)
+    return response

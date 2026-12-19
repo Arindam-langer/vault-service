@@ -32,7 +32,7 @@ Because the master key only wraps DEKs, rotating it never touches the PII cipher
 ## Multi-tenancy, auth, and deletion
 
 - Requests resolve their tenant from an Argon2id-hashed API key, never from a caller-supplied `tenant_id`.
-- API keys carry scoped permissions (`tokens:create`, `tokens:read`, `tokens:delete`, `logs:read`, and key/admin permissions).
+- API keys carry scoped permissions (`tokens:create`, `tokens:read`, `tokens:revoke`, `logs:read`, and key/admin permissions).
 - Token and key operations are automatically written to a tenant-scoped audit log.
 - Deleting a token soft-revokes it immediately (blocking reads) and schedules a crypto-shred job to destroy `encrypted_dek` after the retention window, making the PII unrecoverable while keeping the audit row intact.
 

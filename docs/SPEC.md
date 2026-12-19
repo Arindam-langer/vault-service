@@ -67,7 +67,7 @@ Tenant, API-key and encryption-key routes use the `/v1` prefix; token routes don
 - `DELETE /v1/tenants/{tenant_id}` — delete tenant (keys, PII, retention, key lifecycle). Admin token only (D9).
 
 **API keys**
-- `POST /v1/tenants/{tenant_id}/api-keys` — create key; default permissions = token CRUD (`tokens:create`, `tokens:read`, `tokens:delete`). Needs `keys:manage`.
+- `POST /v1/tenants/{tenant_id}/api-keys` — create key; default permissions = token CRUD (`tokens:create`, `tokens:read`, `tokens:revoke`). Needs `keys:manage`.
 - `GET /v1/tenants/{tenant_id}/api-keys` — list metadata (never raw keys or hashes). Needs `keys:read`.
 - `PATCH /v1/api-keys/{api_key_id}/permissions` — update permissions. Needs `keys:manage`.
 - `POST /v1/api-keys/{api_key_id}/rotate` — new raw key, old invalidated. Needs `keys:manage`.
@@ -76,7 +76,7 @@ Tenant, API-key and encryption-key routes use the `/v1` prefix; token routes don
 **PII tokens**
 - `POST /token/vault` — create token (`tokens:create`).
 - `GET /token/vault/{token_id}` — retrieve PII (`tokens:read`).
-- `DELETE /token/vault/{token_id}` — revoke/delete (`tokens:delete`).
+- `DELETE /token/vault/{token_id}` — revoke (`tokens:revoke`).
 
 **Encryption keys**
 All act on the caller's own tenant key (from the API key); no tenant or key name in the URL, so a key can never reach another tenant's master key.
@@ -92,7 +92,7 @@ All act on the caller's own tenant key (from the API key); no tenant or key name
 - **API key** (service-to-service) with permissions loaded from the key record (D11).
 - Middleware: validate key → load permission set → compare against endpoint's required permission.
 - Permissions (D13):
-  - `tokens:create`, `tokens:read`, `tokens:delete` (token-level revoke)
+  - `tokens:create`, `tokens:read`, `tokens:revoke` (token-level revoke)
   - `logs:read`
   - `keys:read` (list API keys), `keys:manage` (create, update permissions, rotate, revoke API keys)
   - `encryption:rotate` (rotate / retire the tenant's KMS key)

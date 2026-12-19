@@ -4,12 +4,13 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
 
+from db.audit_crud import create_audit_log
 from db.database import get_session
 from db.models import APIKey
 from db.tenant_crud import get_tenant
 from helper.auth import require_permission
 from helper.openbao import get_key_metadata, rotate_key, set_min_decryption_version
-from models.models import Permission
+from models.models import AuditOperation, AuditResult, Permission
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +43,18 @@ def _handle_openbao_error(exc: requests.HTTPError, key_name: str) -> HTTPExcepti
 @router.get("", status_code=status.HTTP_200_OK)
 def get_key(
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE)),
+    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE, AuditOperation.ENCRYPTION_READ)),
 ):
     key_name = get_tenant(session, caller.tenant_id).kms_key_name
     try:
         meta = get_key_metadata(key_name)
     except requests.HTTPError as exc:
-        raise _handle_openbao_error(exc, key_name) from exc
+        http_exc = _handle_openbao_error(exc, key_name)
+        result = AuditResult.ERROR if http_exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.ENCRYPTION_READ, None, result)
+        raise http_exc from exc
 
+    create_audit_log(session, caller, AuditOperation.ENCRYPTION_READ, None, AuditResult.SUCCESS)
     return {
         "latest_version": meta["latest_version"],
         "min_decryption_version": meta["min_decryption_version"],
@@ -60,14 +65,18 @@ def get_key(
 @router.post("/rotate", status_code=status.HTTP_200_OK)
 def rotate_master_key(
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE)),
+    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE, AuditOperation.ENCRYPTION_ROTATE)),
 ):
     key_name = get_tenant(session, caller.tenant_id).kms_key_name
     try:
         meta = rotate_key(key_name)
     except requests.HTTPError as exc:
-        raise _handle_openbao_error(exc, key_name) from exc
+        http_exc = _handle_openbao_error(exc, key_name)
+        result = AuditResult.ERROR if http_exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.ENCRYPTION_ROTATE, None, result)
+        raise http_exc from exc
 
+    create_audit_log(session, caller, AuditOperation.ENCRYPTION_ROTATE, None, AuditResult.SUCCESS)
     logger.info(
         "Rotated master key",
         extra={"tenant_id": caller.tenant_id, "latest_version": meta["latest_version"]},
@@ -82,7 +91,7 @@ def rotate_master_key(
 def retire_old_key_versions(
     min_decryption_version: int | None = None,
     session: Session = Depends(get_session),
-    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE)),
+    caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE, AuditOperation.ENCRYPTION_RETIRE)),
 ):
     # old versions below min_decryption_version can't decrypt anymore (reversible, nothing is deleted)
     # no version given = retire everything except the latest
@@ -95,8 +104,12 @@ def retire_old_key_versions(
         )
         updated = set_min_decryption_version(target_version, key_name=key_name)
     except requests.HTTPError as exc:
-        raise _handle_openbao_error(exc, key_name) from exc
+        http_exc = _handle_openbao_error(exc, key_name)
+        result = AuditResult.ERROR if http_exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.ENCRYPTION_RETIRE, None, result)
+        raise http_exc from exc
 
+    create_audit_log(session, caller, AuditOperation.ENCRYPTION_RETIRE, None, AuditResult.SUCCESS)
     logger.info(
         "Updated min_decryption_version",
         extra={

@@ -52,3 +52,16 @@ class APIKey(SQLModel, table=True):
     )
     expires_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
     revoked_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+
+
+class AuditLog(SQLModel, table=True):
+    __tablename__ = "audit_log"
+    event_id: str = Field(primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.tenant_id", index=True)
+    api_key_id: str
+    operation: str
+    token_id: str | None = None
+    result: str
+    created_at: datetime = Field(
+        default_factory=utcnow, sa_type=DateTime(timezone=True)
+    )

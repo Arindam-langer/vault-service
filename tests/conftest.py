@@ -47,7 +47,7 @@ from helper.openbao import TIMEOUT, _session, _url, enable_transit  # noqa: E402
 from main import app  # noqa: E402
 
 ADMIN = {"X-Admin-Token": os.environ["VAULT_ADMIN_TOKEN"]}
-ALL_TOKEN_PERMS = ["tokens:create", "tokens:read", "tokens:delete", "encryption:rotate"]
+ALL_TOKEN_PERMS = ["tokens:create", "tokens:read", "tokens:revoke", "encryption:rotate"]
 
 
 def _delete_openbao_key(key_name: str) -> None:

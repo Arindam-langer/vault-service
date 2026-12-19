@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
+import db.models  # noqa: F401  (registers all tables in SQLModel.metadata for alembic)
 from alembic import context
 
 # this is the Alembic Config object, which provides
