@@ -48,7 +48,7 @@ def create_key(key_name: str = DEFAULT_KEY) -> None:
     res.raise_for_status()
 
 
-def encrypt_dek(dek: bytes, key_name: str = DEFAULT_KEY) -> tuple[str, str]:
+def encrypt_dek(dek: bytes, key_name: str) -> tuple[str, str]:
     res = _session.post(
         _url(f"transit/encrypt/{key_name}"),
         json={"plaintext": base64.b64encode(dek).decode("ascii")},
@@ -59,7 +59,7 @@ def encrypt_dek(dek: bytes, key_name: str = DEFAULT_KEY) -> tuple[str, str]:
     return ciphertext, parse_key_version(ciphertext)
 
 
-def decrypt_dek(encrypted_dek: str, key_name: str = DEFAULT_KEY) -> bytes:
+def decrypt_dek(encrypted_dek: str, key_name: str) -> bytes:
     res = _session.post(
         _url(f"transit/decrypt/{key_name}"),
         json={"ciphertext": encrypted_dek},
@@ -69,7 +69,7 @@ def decrypt_dek(encrypted_dek: str, key_name: str = DEFAULT_KEY) -> bytes:
     return base64.b64decode(res.json()["data"]["plaintext"])
 
 
-def rewrap_dek(encrypted_dek: str, key_name: str = DEFAULT_KEY) -> tuple[str, str]:
+def rewrap_dek(encrypted_dek: str, key_name: str) -> tuple[str, str]:
     res = _session.post(
         _url(f"transit/rewrap/{key_name}"),
         json={"ciphertext": encrypted_dek},
@@ -86,7 +86,7 @@ def rotate_key(key_name: str = DEFAULT_KEY) -> dict:
     return get_key_metadata(key_name)
 
 
-def get_key_metadata(key_name: str = DEFAULT_KEY) -> dict:
+def get_key_metadata(key_name: str) -> dict:
     res = _session.get(_url(f"transit/keys/{key_name}"), timeout=TIMEOUT)
     res.raise_for_status()
     return res.json()["data"]

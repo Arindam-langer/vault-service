@@ -60,7 +60,7 @@
 
 ## API (target)
 
-Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9).
+Tenant, API-key and encryption-key routes use the `/v1` prefix; token routes don't (not needed without outside clients, decided dec 13). All endpoints require a valid API key except the admin-token routes (D9).
 
 **Tenants**
 - `POST /v1/tenants` — create tenant + provision KMS key. Admin token only (D9).
@@ -74,13 +74,15 @@ Prefix `/v1`. All endpoints require a valid API key except tenant bootstrap (D9)
 - `DELETE /v1/api-keys/{api_key_id}` — revoke key (sets `status` + `revoked_at`, row is kept for audit). Needs `keys:manage`.
 
 **PII tokens**
-- `POST /v1/tokens` — create token (`tokens:create`).
-- `GET /v1/tokens/{token_id}` — retrieve PII (`tokens:read`).
-- `DELETE /v1/tokens/{token_id}` — revoke/delete (`tokens:delete`).
+- `POST /token/vault` — create token (`tokens:create`).
+- `GET /token/vault/{token_id}` — retrieve PII (`tokens:read`).
+- `DELETE /token/vault/{token_id}` — revoke/delete (`tokens:delete`).
 
 **Encryption keys**
-- `POST /v1/tenants/{tenant_id}/encryption-keys/rotate` — needs `encryption:rotate`.
-- `POST /v1/tenants/{tenant_id}/encryption-keys/{key_id}/retire` — needs `encryption:rotate`.
+All act on the caller's own tenant key (from the API key); no tenant or key name in the URL, so a key can never reach another tenant's master key.
+- `GET /v1/encryption-keys` — latest / min decryption / min encryption version. Needs `encryption:rotate`.
+- `POST /v1/encryption-keys/rotate` — new key version. Needs `encryption:rotate`.
+- `POST /v1/encryption-keys/retire?min_decryption_version=N` — versions below N can't decrypt (default: everything but the latest). Needs `encryption:rotate`.
 
 **Audit logs**
 - `GET /v1/audit-logs` — read events (`logs:read`), tenant-scoped, filter + paginate.

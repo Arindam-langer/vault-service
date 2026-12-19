@@ -15,20 +15,28 @@ from models.models import PII_data
 APIKEY_PREFIX_LEN = 11  # "vk_" + 8 hex chars
 _hasher = PasswordHasher()
 
-def encrypt_data(data: PII_data) -> Token:
+def _aad(tenant_id: str, token_id: str) -> bytes:
+    # ties the ciphertext to this tenant + this token (D8)
+    # copy a row to another token or tenant and decrypt fails
+    return f"{tenant_id}:{token_id}".encode("utf-8")
+
+
+def encrypt_data(data: PII_data, tenant_id: str, key_name: str) -> Token:
+    # key_name is the tenant's own master key in openbao (tenant.kms_key_name)
     token_id = create_uuid("token")
     plaintext = json.dumps(data.model_dump(mode="json")).encode("utf-8")
 
     dek = AESGCM.generate_key(bit_length=256)
     iv = os.urandom(12)
-    encrypted = AESGCM(dek).encrypt(iv, plaintext, token_id.encode("utf-8"))
+    encrypted = AESGCM(dek).encrypt(iv, plaintext, _aad(tenant_id, token_id))
     ciphertext = encrypted[:-16]
     auth_tag = encrypted[-16:]
-    # encrypt the dek
-    encrypted_dek, key_version = encrypt_dek(dek)
+    # encrypt the dek with the tenant's master key
+    encrypted_dek, key_version = encrypt_dek(dek, key_name)
 
     encrypted_data = Token(
         token_id=token_id,
+        tenant_id=tenant_id,
         ciphertext=base64.b64encode(ciphertext).decode("ascii"),
         auth_tag=base64.b64encode(auth_tag).decode("ascii"),
         iv=base64.b64encode(iv).decode("ascii"),
@@ -38,14 +46,14 @@ def encrypt_data(data: PII_data) -> Token:
     return encrypted_data
 
 
-def decrypt_data(token: Token) -> PII_data:
+def decrypt_data(token: Token, key_name: str) -> PII_data:
     ciphertext = base64.b64decode(token.ciphertext)
     auth_tag = base64.b64decode(token.auth_tag)
     iv = base64.b64decode(token.iv)
 
-    dek = decrypt_dek(token.encrypted_dek)
+    dek = decrypt_dek(token.encrypted_dek, key_name)
     plaintext = AESGCM(dek).decrypt(
-        iv, ciphertext + auth_tag, token.token_id.encode("utf-8")
+        iv, ciphertext + auth_tag, _aad(token.tenant_id, token.token_id)
     )
 
     pii = json.loads(plaintext.decode("utf-8"))

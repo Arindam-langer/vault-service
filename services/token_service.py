@@ -5,15 +5,17 @@ from fastapi import HTTPException, status
 from helper.crypto import encrypt_data, decrypt_data
 from helper.openbao import get_key_metadata, rewrap_dek
 from db.token_crud import create_token, get_token, update_token, update_wrapped_dek
+from db.tenant_crud import get_tenant
 from models.models import TokenColumn
 
 logger = logging.getLogger(__name__)
 
 
 def create_token_service(session, pii_data, tenant_id):
+    # tenant_id comes from the api key, never from the request
+    tenant = get_tenant(session, tenant_id)
     try:
-        token = encrypt_data(pii_data)
-        token.tenant_id = tenant_id  # always from the api key, never from the request
+        token = encrypt_data(pii_data, tenant_id, tenant.kms_key_name)
         logger.info(
             "Encrypted PII payload and generated token",
             extra={"token_id": token.token_id},
@@ -57,8 +59,9 @@ def get_token_service(session, token_id, tenant_id):
             detail="Token is already revoked",
         )
 
+    tenant = get_tenant(session, tenant_id)
     try:
-        pii_data = decrypt_data(db_data)
+        pii_data = decrypt_data(db_data, tenant.kms_key_name)
         logger.info("Decrypted token payload", extra={"token_id": token_id})
     except Exception as exc:
         logger.exception("Decryption failed for token", extra={"token_id": token_id})
@@ -68,9 +71,11 @@ def get_token_service(session, token_id, tenant_id):
         ) from exc
 
     try:
-        latest_version = get_key_metadata()["latest_version"]
+        latest_version = get_key_metadata(tenant.kms_key_name)["latest_version"]
         if int(db_data.key_version) < latest_version:
-            new_encrypted_dek, new_version = rewrap_dek(db_data.encrypted_dek)
+            new_encrypted_dek, new_version = rewrap_dek(
+                db_data.encrypted_dek, tenant.kms_key_name
+            )
             updated = update_wrapped_dek(
                 session,
                 token_id=token_id,

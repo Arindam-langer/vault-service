@@ -21,7 +21,7 @@ router = APIRouter(prefix="/token", tags=["TOKEN"])
     "/vault",
     status_code=status.HTTP_201_CREATED,
 )
-async def create_token(
+def create_token(
     pii_data: PII_data,
     session: Session = Depends(get_session),
     caller: APIKey = Depends(require_permission(Permission.TOKENS_CREATE)),
@@ -32,7 +32,7 @@ async def create_token(
 
 
 @router.get("/vault/{token_id}")
-async def get_token(
+def get_token(
     token_id: str,
     session: Session = Depends(get_session),
     caller: APIKey = Depends(require_permission(Permission.TOKENS_READ)),
@@ -43,7 +43,7 @@ async def get_token(
 
 
 @router.delete("/vault/{token_id}")
-async def delete_token(
+def delete_token(
     token_id: str,
     session: Session = Depends(get_session),
     caller: APIKey = Depends(require_permission(Permission.TOKENS_DELETE)),
