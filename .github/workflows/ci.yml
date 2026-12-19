@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      VAULT_DB_USER: vault
+      VAULT_DB_PASSWORD: vault
+      VAULT_DB_NAME: vault
+      VAULT_DATABASE_URL: postgresql://vault:vault@localhost:5433/vault
+      BAO_ADDR: http://127.0.0.1:8200
+      ROOT_TOKEN: ci-root-token
+      VAULT_ADMIN_TOKEN: ci-admin-token
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync
+      - run: docker compose up -d --wait
+      - run: uv run ruff check .
+      - run: uv run pytest
