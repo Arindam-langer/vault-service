@@ -2,6 +2,7 @@ from sqlmodel import Session
 
 from db.database import engine
 from db.models import Token
+from helper.openbao import rotate_key
 
 SAMPLE_PII = {
     "name": "Test User",
@@ -228,7 +229,9 @@ def test_rotation_old_tokens_still_decrypt_new_tokens_use_new_version(client, te
 def test_reading_old_token_after_rotation_lazily_rewraps_it(client, tenant_a, get_row):
     token_id = create(client, tenant_a)
     before = latest_key_version(client, tenant_a)
-    rotate(client, tenant_a)
+    # rotate in openbao directly, not through the route, so the rewrap worker doesn't run
+    # and the token is still on the old version (like one the worker hasn't reached yet)
+    rotate_key(tenant_a["kms_key_name"])
 
     old_row = get_row(token_id)
     assert old_row.key_version == str(before)

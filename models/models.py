@@ -36,7 +36,6 @@ class AuditOperation(str, Enum):
     TOKENS_REVOKE = "tokens:revoke"
     TOKENS_UNREVOKE = "tokens:unrevoke"
     TOKENS_DELETE = "tokens:delete"
-    ENCRYPTION_READ = "encryption:read"
     ENCRYPTION_ROTATE = "encryption:rotate"
     ENCRYPTION_RETIRE = "encryption:retire"
     LOGS_READ = "logs:read"

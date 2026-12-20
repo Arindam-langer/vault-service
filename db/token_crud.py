@@ -1,3 +1,4 @@
+from sqlalchemy import Integer, cast, func
 from sqlmodel import Session, select, update
 
 from .models import Token
@@ -48,3 +49,22 @@ def update_wrapped_dek(
     session.commit()
     return result.rowcount == 1
 
+
+
+# key_version is stored as text, so cast it. as text "10" < "9"
+def list_tokens_below_version(session: Session, tenant_id: str, version: int, limit: int) -> list[Token]:
+    statement = (
+        select(Token)
+        .where(Token.tenant_id == tenant_id, cast(Token.key_version, Integer) < version)
+        .limit(limit)
+    )
+    return list(session.exec(statement).all())
+
+
+def count_tokens_below_version(session: Session, tenant_id: str, version: int) -> int:
+    statement = (
+        select(func.count())
+        .select_from(Token)
+        .where(Token.tenant_id == tenant_id, cast(Token.key_version, Integer) < version)
+    )
+    return session.exec(statement).one()

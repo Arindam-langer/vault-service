@@ -14,6 +14,7 @@ from routers import (
     token_route,
 )
 from services.cleanup_service import cleanup_loop
+from services.rewrap_service import rewrap_loop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,8 +28,10 @@ async def lifespan(app: FastAPI):
     logger.info("Starting application")
     create_db_and_tables()
     cleanup_task = asyncio.create_task(cleanup_loop())
+    rewrap_task = asyncio.create_task(rewrap_loop())
     yield
     cleanup_task.cancel()
+    rewrap_task.cancel()
     logger.info("Shutting down application")
 
 
