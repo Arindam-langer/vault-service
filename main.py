@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -12,6 +13,7 @@ from routers import (
     tenant_route,
     token_route,
 )
+from services.cleanup_service import cleanup_loop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,7 +26,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     logger.info("Starting application")
     create_db_and_tables()
+    cleanup_task = asyncio.create_task(cleanup_loop())
     yield
+    cleanup_task.cancel()
     logger.info("Shutting down application")
 
 
