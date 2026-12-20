@@ -3,10 +3,10 @@ import logging
 from fastapi import HTTPException, status
 
 from db.tenant_crud import get_tenant
-from db.token_crud import create_token, get_token, update_token, update_wrapped_dek
+from db.token_crud import create_token, get_token, save_token, update_wrapped_dek
 from helper.crypto import decrypt_data, encrypt_data
+from helper.helper import utcnow
 from helper.openbao import get_key_metadata, rewrap_dek
-from models.models import TokenColumn
 
 logger = logging.getLogger(__name__)
 
@@ -106,23 +106,33 @@ def get_token_service(session, token_id, tenant_id):
 
 
 def revoke_token_service(session, token_id, tenant_id):
-    updated_token = update_token(
-        session,
-        token_id,
-        tenant_id,
-        column=TokenColumn.REVOKED,
-        value=True,
-    )
+    token = get_token(session, token_id, tenant_id)
+    if token is None:
+        logger.warning("Token revoke failed because token does not exist", extra={"token_id": token_id})
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found")
 
-    if updated_token is None:
-        logger.warning(
-            "Token revoke failed because token does not exist",
-            extra={"token_id": token_id},
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Token not found",
-        )
+    # the first revoke counts, so revoking again doesn't restart the retention window
+    if token.revoked:
+        return {"message": "token already revoked"}
 
+    token.revoked = True
+    token.revoked_at = utcnow()
+    save_token(session, token)
     logger.info("Token revoked", extra={"token_id": token_id})
     return {"message": f"token: {token_id} revoked successfully"}
+
+
+def unrevoke_token_service(session, token_id, tenant_id):
+    token = get_token(session, token_id, tenant_id)
+    if token is None:
+        logger.warning("Token unrevoke failed because token does not exist", extra={"token_id": token_id})
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found")
+
+    if not token.revoked:
+        return {"message": "token is not revoked"}
+
+    token.revoked = False
+    token.revoked_at = None
+    save_token(session, token)
+    logger.info("Token unrevoked", extra={"token_id": token_id})
+    return {"message": f"token: {token_id} unrevoked successfully"}

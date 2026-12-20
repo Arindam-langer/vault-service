@@ -9,15 +9,6 @@ class PII_data(RootModel[dict[str, Any]]):
     pass
 
 
-class TokenColumn(str, Enum):
-    CIPHERTEXT = "ciphertext"
-    ENCRYPTED_DEK = "encrypted_dek"
-    IV = "iv"
-    AUTH_TAG = "auth_tag"
-    KEY_VERSION = "key_version"
-    REVOKED = "revoked"
-
-
 class Permission(str, Enum):
     TOKENS_CREATE = "tokens:create"
     TOKENS_READ = "tokens:read"
@@ -43,6 +34,7 @@ class AuditOperation(str, Enum):
     TOKENS_CREATE = "tokens:create"
     TOKENS_READ = "tokens:read"
     TOKENS_REVOKE = "tokens:revoke"
+    TOKENS_UNREVOKE = "tokens:unrevoke"
     ENCRYPTION_READ = "encryption:read"
     ENCRYPTION_ROTATE = "encryption:rotate"
     ENCRYPTION_RETIRE = "encryption:retire"
@@ -53,6 +45,11 @@ class AuditResult(str, Enum):
     SUCCESS = "success"
     DENIED = "denied"
     ERROR = "error"
+
+
+class PerformedBy(str, Enum):
+    API_KEY = "api_key"
+    SYSTEM = "system"
 
 
 DEFAULT_PERMISSIONS = [

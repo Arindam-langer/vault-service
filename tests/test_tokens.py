@@ -144,6 +144,50 @@ def test_revoked_token_cannot_be_read(client, tenant_a):
     assert "pii_data" not in res.json()
 
 
+def test_revoke_sets_revoked_at_and_second_revoke_keeps_it(client, tenant_a, get_row):
+    token_id = create(client, tenant_a)
+    client.delete(f"/token/vault/{token_id}", headers=tenant_a["headers"])
+    first_revoked_at = get_row(token_id).revoked_at
+    assert first_revoked_at is not None
+
+    res = client.delete(f"/token/vault/{token_id}", headers=tenant_a["headers"])
+
+    assert res.status_code == 200
+    assert res.json() == {"message": "token already revoked"}
+    assert get_row(token_id).revoked_at == first_revoked_at
+
+
+def test_unrevoke_makes_token_readable_again(client, tenant_a, get_row):
+    token_id = create(client, tenant_a)
+    client.delete(f"/token/vault/{token_id}", headers=tenant_a["headers"])
+
+    res = client.post(f"/token/vault/{token_id}/unrevoke", headers=tenant_a["headers"])
+
+    assert res.status_code == 200
+    assert read(client, tenant_a, token_id).status_code == 200
+    row = get_row(token_id)
+    assert row.revoked is False
+    assert row.revoked_at is None
+
+
+def test_unrevoke_active_token_says_not_revoked(client, tenant_a):
+    token_id = create(client, tenant_a)
+
+    res = client.post(f"/token/vault/{token_id}/unrevoke", headers=tenant_a["headers"])
+
+    assert res.status_code == 200
+    assert res.json() == {"message": "token is not revoked"}
+
+
+def test_tenant_b_cannot_unrevoke_tenant_a_token(client, tenant_a, tenant_b):
+    token_id = create(client, tenant_a)
+    client.delete(f"/token/vault/{token_id}", headers=tenant_a["headers"])
+
+    res = client.post(f"/token/vault/{token_id}/unrevoke", headers=tenant_b["headers"])
+
+    assert res.status_code == 404
+
+
 # --- unknown tokens --------------------------------------------------------
 
 
@@ -153,6 +197,11 @@ def test_unknown_token_read_returns_404(client, tenant_a):
 
 def test_unknown_token_revoke_returns_404(client, tenant_a):
     res = client.delete("/token/vault/token_does-not-exist", headers=tenant_a["headers"])
+    assert res.status_code == 404
+
+
+def test_unknown_token_unrevoke_returns_404(client, tenant_a):
+    res = client.post("/token/vault/token_does-not-exist/unrevoke", headers=tenant_a["headers"])
     assert res.status_code == 404
 
 

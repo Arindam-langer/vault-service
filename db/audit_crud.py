@@ -1,7 +1,7 @@
 from sqlmodel import Session, select
 
 from helper.helper import create_uuid
-from models.models import AuditOperation, AuditResult
+from models.models import AuditOperation, AuditResult, PerformedBy
 
 from .models import APIKey, AuditLog
 
@@ -16,6 +16,7 @@ def create_audit_log(
     row = AuditLog(
         event_id=create_uuid("event"),
         tenant_id=caller.tenant_id,
+        performed_by=PerformedBy.API_KEY.value,
         api_key_id=caller.api_key_id,
         operation=operation.value,
         token_id=token_id,

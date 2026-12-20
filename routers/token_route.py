@@ -10,6 +10,7 @@ from services.token_service import (
     create_token_service,
     get_token_service,
     revoke_token_service,
+    unrevoke_token_service,
 )
 
 # add prefix and tags in app router when making key version rotation
@@ -67,4 +68,20 @@ def revoke_token(
         create_audit_log(session, caller, AuditOperation.TOKENS_REVOKE, token_id, result)
         raise
     create_audit_log(session, caller, AuditOperation.TOKENS_REVOKE, token_id, AuditResult.SUCCESS)
+    return response
+
+
+@router.post("/vault/{token_id}/unrevoke")
+def unrevoke_token(
+    token_id: str,
+    session: Session = Depends(get_session),
+    caller: APIKey = Depends(require_permission(Permission.TOKENS_REVOKE, AuditOperation.TOKENS_UNREVOKE)),
+):
+    try:
+        response = unrevoke_token_service(session=session, token_id=token_id, tenant_id=caller.tenant_id)
+    except HTTPException as exc:
+        result = AuditResult.ERROR if exc.status_code >= 500 else AuditResult.DENIED
+        create_audit_log(session, caller, AuditOperation.TOKENS_UNREVOKE, token_id, result)
+        raise
+    create_audit_log(session, caller, AuditOperation.TOKENS_UNREVOKE, token_id, AuditResult.SUCCESS)
     return response

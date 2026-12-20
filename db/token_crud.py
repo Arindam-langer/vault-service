@@ -1,7 +1,5 @@
 from sqlmodel import Session, select, update
 
-from models.models import TokenColumn
-
 from .models import Token
 
 
@@ -27,23 +25,10 @@ def get_token(
     return session.exec(statement).first()
 
 
-def update_token(
-    session: Session,
-    token_id: str,
-    tenant_id: str,
-    column: TokenColumn,
-    value,
-) -> Token | None:
-    token = get_token(session, token_id, tenant_id)
-
-    if token is None:
-        return None
-
-    setattr(token, column.value, value)
-
+def save_token(session: Session, token: Token) -> Token:
+    session.add(token)
     session.commit()
     session.refresh(token)
-
     return token
 
 
