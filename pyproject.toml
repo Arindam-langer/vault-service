@@ -32,3 +32,7 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "tests"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
