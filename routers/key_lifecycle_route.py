@@ -93,7 +93,6 @@ def get_rewrap_progress(
 
 @router.post("/rotate", status_code=status.HTTP_200_OK)
 def rotate_master_key(
-    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     caller: APIKey = Depends(require_permission(Permission.ENCRYPTION_ROTATE, AuditOperation.ENCRYPTION_ROTATE)),
 ):
@@ -111,12 +110,12 @@ def rotate_master_key(
         "Rotated master key",
         extra={"tenant_id": caller.tenant_id, "latest_version": meta["latest_version"]},
     )
-    # runs after the response is sent
-    background_tasks.add_task(rewrap_tenant_tokens, caller.tenant_id, key_name)
+    # rotate doesn't start the rewrap, the client does with POST /rewrap.
+    # if they never do, the hourly rewrap check still finishes it
     return {
         "latest_version": meta["latest_version"],
         "min_decryption_version": meta["min_decryption_version"],
-        "message": f"key rotated. updating your tokens to v{meta['latest_version']} in the background. poll GET /v1/encryption-keys/rewrap for progress",
+        "message": f"key rotated to v{meta['latest_version']}. call POST /v1/encryption-keys/rewrap to update your tokens, then poll GET /v1/encryption-keys/rewrap",
     }
 
 
