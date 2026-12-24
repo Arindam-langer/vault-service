@@ -30,5 +30,25 @@ services:
       timeout: 5s
       retries: 5
 
+  # the vault app itself. behind a profile, so plain `docker compose up` (dev + CI)
+  # still only starts postgres and openbao. run it with: docker compose --profile app up -d
+  app:
+    profiles: ["app"]
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # inside docker the app reaches the others by service name, not localhost
+      VAULT_DATABASE_URL: postgresql://${VAULT_DB_USER}:${VAULT_DB_PASSWORD}@postgres:5432/${VAULT_DB_NAME}
+      BAO_ADDR: http://openbao:8200
+      ROOT_TOKEN: ${ROOT_TOKEN}
+      VAULT_ADMIN_TOKEN: ${VAULT_ADMIN_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      openbao:
+        condition: service_healthy
+
 volumes:
   postgres_data:

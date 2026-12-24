@@ -138,6 +138,17 @@ uv run alembic upgrade head
 uv run fastapi dev main.py           # http://127.0.0.1:8000/docs
 ```
 
+Or run the app in Docker too (no uv needed):
+
+```bash
+cp .env.example .env
+docker compose --profile app up -d --build --wait     # postgres + openbao + the app
+docker compose --profile app run --rm app python -m scripts.setup_openbao
+docker compose --profile app run --rm app alembic upgrade head
+```
+
+The app image runs as a non-root user, and `.env` never goes into it: settings come in as environment variables. Plain `docker compose up` (no profile) still starts only Postgres and OpenBao, which is what local dev and CI use.
+
 Then, in another terminal (needs `jq`):
 
 ```bash
@@ -165,6 +176,23 @@ uv run pytest
 ```
 
 The tests run against the real Postgres and OpenBao from Docker Compose, in a separate `vault_test` database. They cover encryption, tenant isolation, rotation and rewrap (including a crash), retire, revoke, cleanup and the audit log. GitHub Actions runs `ruff` and `pytest` on every push.
+
+## Deployment (CD): still to do
+
+CI runs on every push, and the app is containerized, but nothing deploys it yet. This is what I still need to add:
+
+1. ~~**A Dockerfile for the app.**~~ Done: `Dockerfile` plus the `app` service in `docker-compose.yml`.
+2. **Build and push the image in CI.** After tests pass, GitHub Actions builds the image and pushes it to GitHub Container Registry (GHCR), tagged with the commit SHA.
+3. **A server to run it on.** Either a small VPS running `docker compose`, or a platform like Fly.io or Render that runs the image.
+4. **Secrets in GitHub.** The DB password, OpenBao token, admin token and SSH key go into GitHub Actions secrets, not `.env`.
+5. **A deploy job.** It SSHes to the server and runs `docker compose pull`, `alembic upgrade head` and `docker compose up -d`. It only runs on pushes to `main`, after CI passes.
+6. **A health check after deploy.** Hit `/healthz`, and if it fails, fail the job (and maybe roll back to the previous image tag).
+
+**The blocker is OpenBao.** It runs in dev mode, so its keys live in memory. Every deploy or server restart would wipe the master keys, and every token in Postgres would become permanently unreadable. Before CD can work, OpenBao has to run in real server mode:
+
+- **Storage on disk**, so keys survive restarts.
+- **Unsealing after each restart**, which means entering unseal keys to unlock it. Dev mode skips this.
+- **A limited token for the app** instead of root, which also fixes the first known limit below.
 
 ## Known limits
 

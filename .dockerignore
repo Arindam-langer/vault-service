@@ -1,0 +1,15 @@
+# secrets never go in the image, they come in as env vars
+.env
+.env.*
+!.env.example
+
+.git
+.github
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+tests
+scripts/benchmark.py
+docs
