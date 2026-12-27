@@ -59,7 +59,7 @@ My first plan was crypto-shred (destroy the DEK, keep the row). I dropped it for
 ## Tenants, API keys and permissions
 
 - An admin token (`X-Admin-Token` header) creates tenants and API keys. Creating a tenant also creates its master key in OpenBao.
-- API keys are hashed with Argon2id and shown only once. The `vk_xxxxxxxx` prefix is stored so the key can be found without scanning every hash.
+- API keys are shown only once and stored as a SHA-256 hash. A fast hash is safe here because a key is 32 random bytes (256 bits), so there's nothing to guess. I first used Argon2, the slow hash meant for passwords, and a load test showed it took 68% of the CPU and about 64MB per request. The `vk_xxxxxxxx` prefix is stored to find the row quickly.
 - Each key has permissions: `tokens:create`, `tokens:read`, `tokens:revoke`, `encryption:rotate`, `logs:read`.
 - **The tenant always comes from the API key, never from the request.** Another tenant's token returns `404`, not `403`, so you can't even tell it exists. That stops one tenant reading another's data by guessing ids.
 - Auth is a FastAPI dependency on each route, not middleware: `401` for a bad key, `403` for a missing permission.

@@ -1,10 +1,10 @@
 import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
 
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from db.models import Token
@@ -13,7 +13,6 @@ from helper.openbao import decrypt_dek, encrypt_dek
 from models.models import PII_data
 
 APIKEY_PREFIX_LEN = 11  # "vk_" + 8 hex chars
-_hasher = PasswordHasher()
 
 def _aad(tenant_id: str, token_id: str) -> bytes:
     # ties the ciphertext to this tenant + this token (D8)
@@ -59,19 +58,21 @@ def decrypt_data(token: Token, key_name: str) -> PII_data:
     pii = json.loads(plaintext.decode("utf-8"))
     return PII_data.model_validate(pii)
 
+def _hash_apikey(raw_key: str) -> str:
+    # sha-256, not argon2: the key is 32 random bytes (256 bits), so there is nothing to guess
+    # and a slow hash adds no safety. argon2 cost ~150ms + 64MB per request (load test dec 24)
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
 def generate_apikey() -> tuple[str, str, str]:
     """returns (raw_key, prefix, key_hash).
-    raw key is shown once, prefix is stored to find the row, hash is argon2id (salted)."""
+    raw key is shown once, prefix is stored to find the row, hash is sha-256 of the raw key."""
     prefix = "vk_" + secrets.token_hex(4)
     raw_key = f"{prefix}_{secrets.token_urlsafe(32)}"
-    return raw_key, prefix, _hasher.hash(raw_key)
+    return raw_key, prefix, _hash_apikey(raw_key)
 
 
 def check_apikey(key_hash: str, raw_key: str) -> bool:
-    # argon2 pulls the salt out of the stored hash, hashes the raw key with it and compares
-    # it throws on a mismatch instead of giving False so we catch it here
-    try:
-        return _hasher.verify(key_hash, raw_key)
-    except VerifyMismatchError:
-        return False
+    # compare_digest takes the same time whether the hashes differ early or late
+    return hmac.compare_digest(key_hash, _hash_apikey(raw_key))
 

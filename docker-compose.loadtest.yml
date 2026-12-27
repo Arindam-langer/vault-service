@@ -1,0 +1,18 @@
+# load test only. use on top of the normal file:
+#   docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile app up -d --wait
+services:
+  app:
+    # a small server: 1 cpu (pinned to core 0) and 1GB ram, no swap
+    cpuset: "0"
+    cpus: "1"
+    mem_limit: 1g
+    memswap_limit: 1g
+    # lets py-spy attach to the app to profile it
+    cap_add:
+      - SYS_PTRACE
+    environment:
+      # throwaway database, so dev data is never touched
+      VAULT_DATABASE_URL: postgresql://${VAULT_DB_USER}:${VAULT_DB_PASSWORD}@postgres:5432/vault_loadtest
+      # keep the background loops quiet during tests (they still run once at startup)
+      REWRAP_INTERVAL_SECONDS: "86400"
+      CLEANUP_INTERVAL_SECONDS: "86400"

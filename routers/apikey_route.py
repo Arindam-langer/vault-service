@@ -16,7 +16,7 @@ from services.apikey_service import (
 # later: admin token OR an api key with keys:read / keys:manage
 router = APIRouter(prefix="/v1", tags=["API_KEYS"], dependencies=[Depends(require_admin)])
 
-# plain def, not async: argon2 is slow on purpose and the db calls block.
+# plain def, not async: the db calls block.
 # fastapi runs plain def routes in a thread so they dont freeze other requests.
 # response_model=APIKeyRes makes sure key_hash never goes out
 
